@@ -1,66 +1,33 @@
 from dataclasses import dataclass
+from typing import NamedTuple
+
 """
 The Board module handles all the move legality and board state
 """
-
+# daman was here
 class Piece:
-    """
-    Handles all the attributes associated with the Pieces which are stored on the board
-    """
-    COLOR_MASK = 0b11000
-    PIECE_MASK = 0b00111
+    """Handles all the attributes associated with the Pieces which are stored on the board"""
+    COLOR_MASK = 0b11_000
+    PIECE_MASK = 0b00_111
 
-    none: int = 0b00000  # 0
-    king: int = 0b00001  # 1
-    pawn: int = 0b00010  # 2
-    knight: int = 0b00011  # 3
-    bishop: int = 0b00100  # 4
-    rook: int = 0b00101  # 5
-    queen: int = 0b00110  # 6
+    none: int =   0b00_000  # 0
+    king: int =   0b00_001  # 1
+    pawn: int =   0b00_010  # 2
+    knight: int = 0b00_011  # 3
+    bishop: int = 0b00_100  # 4
+    rook: int =   0b00_101  # 5
+    queen: int =  0b00_110  # 6
 
-    black:int = 0b01000  # 8
-    white:int = 0b10000  # 16
+    black:int = 0b01_000  # 8
+    white:int = 0b10_000  # 16
 
-    @staticmethod
-    def _pre_load_sliding_moves() -> dict[int, dict[int, list[int]]]:
-        direction_deltas:dict[int,tuple[int,int]] = {
-            -8: (-1,  0), # North
-            8: ( 1,  0), # South
-            1: ( 0,  1), # East
-            -1: ( 0, -1), # West
-            -7: (-1,  1), # North-East
-            -9: (-1, -1), # North-West
-            9: ( 1,  1), # South-East
-            7: ( 1, -1), # South-West
-        }
-        rays:dict[int,dict[int,list[int]]] = {}
-        for square in range(64):
-            row, col = divmod(square, 8)
-            square_rays: dict[int, list] = {}
-            for dir_offset, (dir_r, dir_c) in direction_deltas.items():
-                ray_squares: list = []
-                curr_row, curr_col = row, col
-
-                while True:
-                    curr_row += dir_r
-                    curr_col += dir_c
-                    if not (0 <= curr_row < 8 and 0 <= curr_col < 8):
-                        break
-
-                    ray_squares.append(curr_row * 8 + curr_col)
-                square_rays[dir_offset] = ray_squares
-            rays[square] = square_rays
-
-        return rays
-
-    _SLIDING_MOVES:dict[int, dict[int, list[int]]] = _pre_load_sliding_moves()
+    SYMBOL_TO_TYPE: dict[str, int] = {"k": king,"p": pawn,"n": knight,"b": bishop,"r": rook,"q": queen}
+    TYPE_TO_SYMBOL: dict[int, str] = {v: k for k, v in SYMBOL_TO_TYPE.items()}
 
     @staticmethod
     def color(piece: int) -> int:
-        if piece == 0:
-            return 0
         """returns the color of the current piece (piece = self.squares[index])"""
-        return piece & Piece.COLOR_MASK
+        return 0 if piece == 0 else (piece & Piece.COLOR_MASK)
 
     @staticmethod
     def piece_type(piece: int) -> int:
@@ -72,317 +39,574 @@ class Piece:
         """checks if the current piece is the same as the given color (piece = self.squares[index])"""
         return (piece & Piece.COLOR_MASK) == color
 
+    @staticmethod
+    def opposite(piece)->int:
+        """returns the oppoosite teams color when given the entire  (piece = self.squares[index])"""
+        return 0 if piece == 0 else (piece ^ Piece.COLOR_MASK)
+
+class Geometry:
+    """precomputed ray tables and jump tables, indexed by square where : (0<=int(square)<64 == True)"""
+
+    ORTHOGONAL: tuple[int,...] = (-8, 8, -1, 1)
+    DIAGONAL: tuple[int,...] = (-9, 9, -7, 7)
+
+    DIRECTION_DELTAS: dict[int, tuple[int, int]] = {
+        -8: (-1, 0),
+         8: (1, 0),
+         1: (0, 1),
+        -1: (0, -1),
+        -7: (-1, 1),
+        -9: (-1, -1),
+        +9: (1, 1),
+        +7: (1, -1),
+    }
+
+    KING_OFFSETS: tuple[tuple[int,int],...] = ((-1, 0), (1, 0), (0, 1), (0, -1), (-1, 1), (-1, -1), (1, 1), (1, -1))
+    KNIGHT_OFFSETS: tuple[tuple[int,int],...] = ((-2, 1), (-2, -1), (1, -2), (1, 2), (-1, 2), (-1, -2), (2, -1), (2, 1))
+
+    @staticmethod
+    def _build_ray_table(direction_deltas: dict[int, tuple[int, int]]) -> tuple[dict[int, tuple[int, ...]],...]:
+        rays: list[dict[int, tuple[int, ...]]] = []
+
+        for square in range(64):
+            row, col = divmod(square, 8)
+            square_rays: dict[int, tuple[int, ...]] = {}
+
+            for offset, (dr, dc) in direction_deltas.items():
+                ray: list[int] = []
+                r, c = row + dr, col + dc
+
+                while 0 <= r < 8 and 0 <= c < 8:
+                    ray.append(r * 8 + c)
+                    r += dr
+                    c += dc
+
+                square_rays[offset] = tuple(ray)
+            rays.append(square_rays)
+
+        return tuple(rays)
+
+    @staticmethod
+    def _build_jump_table(offsets:tuple[tuple[int,int],...]) -> tuple[tuple[int,...],...]:
+        table: list[tuple[int,...]] = []
+        for square in range(64):
+            row,col = divmod(square, 8)
+            targets:list[int] = []
+            for dr,dc in offsets:
+                r = dr + row
+                c = dc + col
+                if 0 <= r < 8 and 0 <= c < 8:
+                    targets.append(r * 8 + c)
+            table.append(tuple(targets))
+        return tuple(table)
+
+    RAYS: tuple[dict[int, tuple[int,...]],...] = _build_ray_table(direction_deltas=DIRECTION_DELTAS)
+    KNIGHT_TARGETS: tuple[tuple[int,...],...] = _build_jump_table(offsets=KNIGHT_OFFSETS)
+    KING_TARGETS:tuple[tuple[int,...],...] = _build_jump_table(offsets=KING_OFFSETS)
+
+class Castling:
+    """Castling-rights but flags and the mask used to update them"""
+
+    WK: int = 0b0001  # 1
+    WQ: int = 0b0010  # 2
+    BK: int = 0b0100  # 4
+    BQ: int = 0b1000  # 8
+
+    @staticmethod
+    def _build_mask(wk: int, wq: int, bk: int, bq: int) -> list[int]:
+        # AND-ing rights with this mask for both the from- and to-square of a move removes
+        # rights when a king/rook moves or a rook is captured.
+        mask = [wk | wq | bk | bq] * 64 # 15 on each square
+        mask[0] &= ~wq
+        mask[4] &= ~(wk | wq)
+        mask[7] &= ~wk
+        mask[56] &= ~bq
+        mask[60] &= ~(bk | bq)
+        mask[63] &= ~bk
+        return mask
+
+    MASK: list[int] = _build_mask(wk=WK, wq=WQ, bk=BK, bq=BQ)
+
+@dataclass(frozen=True, slots=True)
+class Move:
+    start: int
+    end: int
+    piece: int
+    captured: int = Piece.none
+    promotion: int = Piece.none  # full piece (color | type) the pawn becomes
+    is_en_passant: bool = False
+    is_castle: bool = False
+
+
 
 class Board:
     """
-    Handles all the data of the board, such as locations, 
-    initializing with fen strings and making moves.
-    although the legality is passed on to functions outside the class
+    Holds position state and can apply/undo moves.
+    It does not decide whether a move is legal; see legal_moves().
     """
-    def __init__(self) -> None:
-        # initializing variables
+    class _Undo(NamedTuple):
+        move: Move
+        castling: int
+        ep_square: int
+        halfmove: int
+        fullmove: int
+
+    STARTING_FEN: str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+
+    def __init__(self, fen: str | None = None) -> None:
         self.squares: list[int] = [Piece.none] * 64
-        self.turn: int = Piece.none
-        self.move_history:list[tuple[int,int,int,int]] = []
+        self.turn: int = Piece.white
+        self.castling: int = 0
+        self.ep_square: int = -1  # square a pawn can capture onto en passant, or -1
+        self.halfmove: int = 0
+        self.fullmove: int = 1
+        self.king_squares: dict[int, int] = {Piece.white: -1, Piece.black: -1}
+        self.history: list[Board._Undo] = []
+        self.set_fen(fen if fen is not None else Board.STARTING_FEN)
 
-    def __str__(self) -> str:
-        board_array = []
-        for i in range(len(self.squares) - 1, -1, -1):
-            square = self.squares[i]
-            index = len(self.squares) - i
+    # ---- FEN ------------------------------------------------------------- #
+    def set_fen(self, fen: str) -> None:
+        """Load a FEN string, fully resetting the board. Raises ValueError if invalid."""
+        parts = fen.split()
+        if not parts:
+            raise ValueError("Empty FEN string")
 
-            board_array.append(f"{square:>2},")
-            if index % 8 == 0:
-                board_array.append("\n")
+        placement:str = parts[0]
+        turn:str = parts[1].lower() if len(parts) > 1 else "w"
+        castling:str = parts[2] if len(parts) > 2 else "-"
+        ep:str = parts[3] if len(parts) > 3 else "-"
 
-        match self.turn:
-            case Piece.black:
-                turn_str = "Black"
-            case Piece.white:
-                turn_str = "White"
-            case Piece.none :
-                turn_str = "This board has not been initiated yet, Use the 'from_fen_to_board' method to initiate"
-            case _:
-                raise ValueError(f"Unexpected turn value: {self.turn}")
+        if turn not in ("w", "b"):
+            raise ValueError(f"Invalid side to move in FEN: {turn!r}")
 
-        board_array.append(f"Current turn is {turn_str}")
-        return "".join(board_array)
-
-    def toggle_turn(self) -> None:
-        self.turn = Piece.black if self.turn == Piece.white else Piece.white
-
-    def from_fen_to_board(self, fen_string: str) -> list[int]:
-        piece_type_from_symbol = {
-            "k": Piece.king,
-            "p": Piece.pawn,
-            "n": Piece.knight,
-            "b": Piece.bishop,
-            "r": Piece.rook,
-            "q": Piece.queen,
-        }
-        try:
-            fen_board: str = fen_string.split(" ")[0].strip()
-            turn = fen_string.split(" ")[1].strip().lower()
-        except IndexError:
-            print(f"Invalid fen_string: {fen_string}: missing board state or turn.")
-            return self.squares
-
-        self.turn = Piece.black if turn == "b" else Piece.white
-
-        file: int = 0
-        rank: int = 7
-        for char in fen_board:
+        squares: list[int] = [Piece.none] * 64
+        king_squares:dict[int,int] = {Piece.white: -1, Piece.black: -1}
+        rank, file = 7, 0
+        for char in placement:
             if char == "/":
-                file = 0
                 rank -= 1
+                file = 0
+            elif char.isdigit():
+                file += int(char)
             else:
-                if char.isdigit():
-                    file += int(char)
+                symbol = char.lower()
+                if symbol not in Piece.SYMBOL_TO_TYPE:
+                    raise ValueError(f"Invalid piece {char!r} in FEN")
+                if not (0 <= rank < 8 and 0 <= file < 8):
+                    raise ValueError("FEN piece placement runs off the board")
+
+                color: int = Piece.white if char.isupper() else Piece.black
+                piece_type: int = Piece.SYMBOL_TO_TYPE[symbol]
+                index: int = (rank * 8 + file)
+                squares[index] = color | piece_type
+                if piece_type == Piece.king:
+                    if king_squares[color] != -1:
+                        raise ValueError("FEN has more than one king for a side")
+                    king_squares[color] = index
+                file += 1
+
+        if -1 in king_squares.values():
+            raise ValueError("FEN must contain exactly one king per side")
+
+        rights = 0
+        for char in castling:
+            rights |= {"K": Castling.WK, "Q": Castling.WQ, "k": Castling.BK, "q": Castling.BQ}.get(char, 0)
+
+        ep_square = -1
+        if ep != "-":
+            if len(ep) != 2 or ep[0] not in "abcdefgh" or ep[1] not in "12345678":
+                raise ValueError(f"Invalid en passant square in FEN: {ep!r}")
+            ep_square = (int(ep[1]) - 1) * 8 + (ord(ep[0]) - ord("a"))
+
+        self.squares = squares
+        self.king_squares = king_squares
+        self.turn = Piece.white if turn == "w" else Piece.black
+        self.castling = rights
+        self.ep_square = ep_square
+        self.halfmove = int(parts[4]) if len(parts) > 4 else 0
+        self.fullmove = int(parts[5]) if len(parts) > 5 else 1
+        self.history = []
+
+    # ---- Display --------------------------------------------------------- #
+    def __str__(self) -> str:
+        lines = []
+        for rank in range(7, -1, -1):
+            row = []
+            for file in range(8):
+                piece = self.squares[rank * 8 + file]
+                if piece == Piece.none:
+                    row.append(".")
                 else:
-                    piece_color = Piece.white if (char.isupper()) else Piece.black
-                    piece_type = piece_type_from_symbol[char.lower()]
-                    self.squares[rank * 8 + file] = piece_color | piece_type
-                    file += 1
-        return self.squares
+                    symbol = Piece.TYPE_TO_SYMBOL[Piece.piece_type(piece)]
+                    row.append(symbol.upper() if Piece.iscolor(piece, Piece.white) else symbol)
+            lines.append(f"{rank + 1}  " + " ".join(row))
+        lines.append("   a b c d e f g h")
+        lines.append(f"{'White' if self.turn == Piece.white else 'Black'} to move")
+        return "\n".join(lines)
 
-    @staticmethod
-    def _pixels_to_coordinates(coordinates: tuple[int, int], sq_size: int) -> int:
-        x = coordinates[0] // sq_size
-        y = 7 - (coordinates[1] // sq_size)  # row gets reversed to match the chess board setup. 
-        return (y * 8 + x)
+    # ---- Turn ------------------------------------------------------------ #
+    def toggle_turn(self) -> None:
+        self.turn = Piece.opposite(self.turn)
 
-    def accumulate_coordinates(self, coordinates: tuple[int, int], sq_size: int) -> None:
-        """This code is decent"""
-        if not hasattr(self, "start_index") or self.start_index is None:
-            start_index = self._pixels_to_coordinates(coordinates=coordinates, sq_size=sq_size)
-            if self.squares[start_index] != Piece.none:
-                self.start_index = start_index
-            return  # First click: just select the start position
+    # ---- Make / undo ----------------------------------------------------- #
+    def make_move(self, move: Move) -> None:
+        """Apply a move. Assumes it came from the move generator; does no checking."""
+        # appends to history
+        self.history.append(Board._Undo(move, self.castling, self.ep_square, self.halfmove, self.fullmove))
+
+        squares = self.squares
+        piece = move.piece
+        color = Piece.color(piece)
+        piece_type = Piece.piece_type(piece)
+
+        squares[move.start] = Piece.none
+        if move.is_en_passant:
+            squares[move.end + (-8 if color == Piece.white else 8)] = Piece.none
+        squares[move.end] = move.promotion or piece
+
+        if move.is_castle:
+            if move.end > move.start:  # kingside
+                rook_from, rook_to = move.start + 3, move.start + 1
+            else:  # queenside
+                rook_from, rook_to = move.start - 4, move.start - 1
+            squares[rook_to] = squares[rook_from]
+            squares[rook_from] = Piece.none
+
+        if piece_type == Piece.king:
+            self.king_squares[color] = move.end
+
+        self.castling &= Castling.MASK[move.start] & Castling.MASK[move.end]
+
+        self.ep_square = -1
+        if piece_type == Piece.pawn and abs(move.end - move.start) == 16:
+            self.ep_square = (move.start + move.end) // 2
+
+        if piece_type == Piece.pawn or move.captured != Piece.none:
+            self.halfmove = 0
         else:
-            end_index = self._pixels_to_coordinates(coordinates=coordinates, sq_size=sq_size)
-            if Piece.color(self.squares[end_index]) == Piece.color(self.squares[self.start_index]):
-                self.start_index = end_index
-                return
-            # if Piece.color(self.squares[start_index]) != 
-                # makes the selected piece different piece of the same color so 
-                # people cannot attempt to capture their own piece
-            # Execute the move and reset selection
-            self.make_move(start_index=self.start_index, end_index=end_index)
-            self.start_index = None
+            self.halfmove += 1
+        if color == Piece.black:
+            self.fullmove += 1
 
-    def undo_move(self)->list[int]|None:
-        """Undoes the latest move """
-        # this requires no legal move checking since the 
-        # moves have already made a legal pathway for this function to undo
-        if not self.move_history:
-            return self.squares
-
-        start_index,end_index,squishing_piece,squished_piece = self.move_history.pop(-1)
-        piece = self.squares[end_index]
-
-        self.squares[end_index] = squished_piece
-        self.squares[start_index] = piece
-        
-        self.toggle_turn()
-        return self.squares
-
-    def make_move(self, start_index: int, end_index: int) -> list[int] | None:
-        """sets the start index piece to Piece.none and the end index piece to the start index piece
-        with some added conditional checks"""
-        if start_index == end_index: 
-            return self.squares # return early if the start and end indecies are the same
- 
-        # return early if given move is not in the list of legal moves
-        if end_index not in self.generate_legal_moves(start_index):            
-            return self.squares
-        
-        start_piece = self.squares[start_index] # caching
-        end_piece = self.squares[end_index]
-
-
-        self.squares[start_index] = Piece.none # start set to none
-        self.squares[end_index] = start_piece # end set to the cached piece
-
-        # unmake move if in check
-        if self._is_king_in_check():
-            self.squares[end_index] = end_piece
-            self.squares[start_index] = start_piece
-            #-temp-----------------------------------------------------------
-            king_color = "white" if self.turn == Piece.white else "black"
-            print(f"{king_color} king is in check!")
-            #-temp-----------------------------------------------------------
-            return self.squares
-
-        self.move_history.append((start_index,end_index,start_piece,end_piece))
         self.toggle_turn()
 
-        return self.squares
+    def undo_move(self) -> None:
+        """Undo the most recent move. Does nothing if there is no history."""
+        if not self.history:
+            return
 
-    def generate_legal_moves(self, index: int) -> list:
-        piece = self.squares[index]
-        piece_type = Piece.piece_type(piece=piece)
-        piece_color = Piece.color(piece=piece)
-        if piece == Piece.none: 
-            return []
-        if piece_color != self.turn:
-            return []
+        undo:Board._Undo = self.history.pop()
+        move = undo.move
+        squares = self.squares
+        color = Piece.color(move.piece)
 
-        match piece_type:
-            case Piece.knight:
-                return get_knight_moves(squares=self.squares, index=index)
-            case Piece.pawn:
-                return get_pawn_moves(squares=self.squares, index=index)
-            case Piece.rook:
-                return get_sliding_moves(squares=self.squares,index=index,directions=[-8,8,-1,1])
-            case Piece.bishop:
-                return get_sliding_moves(squares=self.squares,index=index,directions=[-7,7,-9,9])
-            case Piece.queen:
-                return get_sliding_moves(squares=self.squares,index=index,directions=[-8,8,-1,1,-7,7,-9,9])
-            case Piece.king:
-                return get_king_moves(squares=self.squares,index=index)
+        self.toggle_turn()
+
+        squares[move.start] = move.piece
+        if move.is_en_passant:
+            squares[move.end] = Piece.none
+            squares[move.end + (-8 if color == Piece.white else 8)] = move.captured
+        else:
+            squares[move.end] = move.captured
+
+        if move.is_castle:
+            if move.end > move.start:
+                rook_from, rook_to = move.start + 3, move.start + 1
+            else:
+                rook_from, rook_to = move.start - 4, move.start - 1
+            squares[rook_from] = squares[rook_to]
+            squares[rook_to] = Piece.none
+
+        if Piece.piece_type(move.piece) == Piece.king:
+            self.king_squares[color] = move.start
+
+        self.castling = undo.castling
+        self.ep_square = undo.ep_square
+        self.halfmove = undo.halfmove
+        self.fullmove = undo.fullmove
+
+# --------------------------------------------------------------------------- #
+# Attack detection
+# --------------------------------------------------------------------------- #
+def is_square_attacked(board: Board, square: int, by_color: int) -> bool:
+    """True if any piece of `by_color` attacks `square`. Works for empty squares too."""
+    squares = board.squares
+
+    # Pawns: a white pawn attacks diagonally upward, so it sits one rank below the target.
+    row, col = divmod(square, 8)
+    pawn_row = row - 1 if by_color == Piece.white else row + 1
+    if 0 <= pawn_row < 8:
+        pawn = by_color | Piece.pawn
+        for c in (col - 1, col + 1):
+            if 0 <= c < 8 and squares[pawn_row * 8 + c] == pawn:
+                return True
+
+    knight = by_color | Piece.knight
+    for target in Geometry.KNIGHT_TARGETS[square]:
+        if squares[target] == knight:
+            return True
+
+    king = by_color | Piece.king
+    for target in Geometry.KING_TARGETS[square]:
+        if squares[target] == king:
+            return True
+
+    queen = by_color | Piece.queen
+    rook = by_color | Piece.rook
+    bishop = by_color | Piece.bishop
+    rays = Geometry.RAYS[square]
+
+    for direction in Geometry.ORTHOGONAL:
+        for target in rays[direction]:
+            piece = squares[target]
+            if piece != Piece.none:
+                if piece == rook or piece == queen:
+                    return True
+                break
+
+    for direction in Geometry.DIAGONAL:
+        for target in rays[direction]:
+            piece = squares[target]
+            if piece != Piece.none:
+                if piece == bishop or piece == queen:
+                    return True
+                break
+    return False
+
+
+def in_check(board: Board) -> bool:
+    """True if the side to move is in check."""
+    return is_square_attacked(board, board.king_squares[board.turn], Piece.opposite(board.turn))
+
+
+# --------------------------------------------------------------------------- #
+# Move generation
+# --------------------------------------------------------------------------- #
+def _jump_moves(board: Board, index: int, piece: int, targets: tuple[tuple[int, ...],...]) -> list[Move]:
+    moves: list[Move] = []
+    color = Piece.color(piece)
+    squares = board.squares
+    for target in targets[index]:
+        occupant = squares[target]
+        if occupant == Piece.none:
+            moves.append(Move(index, target, piece))
+        elif Piece.color(occupant) != color:
+            moves.append(Move(index, target, piece, captured=occupant))
+    return moves
+
+
+def _sliding_moves(board: Board, index: int, piece: int, directions: tuple[int, ...]) -> list[Move]:
+    moves: list[Move] = []
+    color = Piece.color(piece)
+    squares = board.squares
+    rays = Geometry.RAYS[index]
+    for direction in directions:
+        for target in rays[direction]:
+            occupant = squares[target]
+            if occupant == Piece.none:
+                moves.append(Move(index, target, piece))
+                continue
+            if Piece.color(occupant) != color:
+                moves.append(Move(index, target, piece, captured=occupant))
+            break
+    return moves
+
+
+def _pawn_moves(board: Board, index: int, piece: int) -> list[Move]:
+    moves: list[Move] = []
+    squares = board.squares
+    color = Piece.color(piece)
+    white = color == Piece.white
+    forward = 8 if white else -8
+    start_row = 1 if white else 6
+    promo_row = 7 if white else 0
+    row, col = divmod(index, 8)
+
+    def add(target: int, captured: int = Piece.none, en_passant: bool = False) -> None:
+        if target // 8 == promo_row:
+            for piece_type in (Piece.queen, Piece.rook, Piece.bishop, Piece.knight):
+                moves.append(Move(index, target, piece, captured, promotion=color | piece_type))
+        else:
+            moves.append(Move(index, target, piece, captured, is_en_passant=en_passant))
+
+    # Pushes
+    one = index + forward
+    if squares[one] == Piece.none:
+        add(one)
+        two = index + 2 * forward
+        if row == start_row and squares[two] == Piece.none:
+            moves.append(Move(index, two, piece))
+
+    # Captures (including en passant)
+    for dc in (-1, 1):
+        c = col + dc
+        if not 0 <= c < 8:
+            continue
+        target = one - col + c
+        occupant = squares[target]
+        if occupant != Piece.none:
+            if Piece.color(occupant) != color:
+                add(target, captured=occupant)
+        elif target == board.ep_square:
+            add(target, captured=squares[target - forward], en_passant=True)
+    return moves
+
+
+def _castling_moves(board: Board, index: int, piece: int) -> list[Move]:
+    """Castling needs 'is the square attacked', so this part of pseudo-legal generation does that check."""
+    color = Piece.color(piece)
+    white = color == Piece.white
+    base = 0 if white else 56
+    if index != base + 4:
         return []
 
-    def _is_king_in_check(self) -> bool:
-        king_piece = self.turn | Piece.king # reconstructs the king piece
-        opponent = self.turn ^ Piece.COLOR_MASK
-        index = self.squares.index(king_piece)
+    squares = board.squares
+    enemy = Piece.opposite(color)
+    rook = color | Piece.rook
+    kingside = Castling.WK if white else Castling.BK
+    queenside = Castling.WQ if white else Castling.BQ
+    moves: list[Move] = []
 
-        direction_map = {
-            -8: [opponent | Piece.rook, opponent | Piece.queen],
-            8: [opponent | Piece.rook, opponent | Piece.queen],
-            1: [opponent | Piece.rook, opponent | Piece.queen],
-            -1: [opponent | Piece.rook, opponent | Piece.queen],
-            -7: [opponent | Piece.bishop, opponent | Piece.queen],
-            7: [opponent | Piece.bishop, opponent | Piece.queen],
-            -9: [opponent | Piece.bishop, opponent | Piece.queen],
-            9: [opponent | Piece.bishop, opponent | Piece.queen],
-        }
-        for direction,valid_piece_type in direction_map.items():
-            sliding_moves = get_sliding_moves(self.squares,index,[direction])
-            for sliding_move in sliding_moves: 
-                if self.squares[sliding_move] in valid_piece_type:
-                    return True
-        
-        for knight_square in get_knight_moves(squares=self.squares,index=index):
-            if self.squares[knight_square] == opponent|Piece.knight:
-                return True
-        
-        for pawn_move in get_pawn_moves(squares=self.squares,index=index):
-            if self.squares[pawn_move] == opponent|Piece.pawn:
-                return True
+    if is_square_attacked(board, index, enemy):
+        return moves
 
+    if (
+        board.castling & kingside
+        and squares[base + 5] == Piece.none
+        and squares[base + 6] == Piece.none
+        and squares[base + 7] == rook
+        and not is_square_attacked(board, base + 5, enemy)
+        and not is_square_attacked(board, base + 6, enemy)
+    ):
+        moves.append(Move(index, base + 6, piece, is_castle=True))
 
-        return False
-
-
-def get_knight_moves(squares, index) -> list[int]:
-    legal_moves: list[int] = []
-    piece: int = squares[index]
-    row: int = index // 8
-    col: int = index % 8
-    # covers all the L shape possibilities
-    knight_offsets:list[tuple[int,int]] = [(1,2),(-1,2), (2,1),(-2,1), (2,-1),(-2,-1),(1,-2),(-1,-2),]
-
-    for row_offset,col_offset in knight_offsets:
-        offset_row: int = row + row_offset  # applying offsets
-        offset_col: int = col + col_offset
-
-        if 0<=offset_row < 8 and 0<=offset_col < 8: # bound checks
-            new_index = offset_row * 8 + offset_col
-            target_piece = squares[new_index]
-
-            if Piece.color(target_piece) != Piece.color(piece): # checks to make sure the pieces are different colors
-                legal_moves.append(new_index)
-
-    return legal_moves
-
-def get_pawn_moves(squares: list[int], index: int) -> list[int]:
-    legal_moves: list[int] = []
-    piece: int = squares[index]
-    row: int = index // 8
-    col: int = index % 8
-
-    direction: int = 1 if Piece.iscolor(piece, Piece.white) else -1
-    start_row: int = 1 if Piece.iscolor(piece, Piece.white) else 6
-
-    target_rows = [row + direction]
-
-    if row == start_row:
-        target_rows.append(row + direction*2)
-
-    for target_row in target_rows:
-        if not (0<=target_row<8):
-            break
-
-        target_index = target_row * 8 + col
-
-        if squares[target_index] == Piece.none:
-            legal_moves.append(target_index)
+    if (
+        board.castling & queenside
+        and squares[base + 1] == Piece.none
+        and squares[base + 2] == Piece.none
+        and squares[base + 3] == Piece.none
+        and squares[base + 0] == rook
+        and not is_square_attacked(board, base + 3, enemy)
+        and not is_square_attacked(board, base + 2, enemy)
+    ):
+        moves.append(Move(index, base + 2, piece, is_castle=True))
+    return moves
 
 
-    capture_row = row + direction
+def pseudo_legal_moves(board: Board, index: int) -> list[Move]:
+    """Moves following piece movement rules, ignoring whether they leave the own king in check."""
+    piece = board.squares[index]
+    if piece == Piece.none or Piece.color(piece) != board.turn:
+        return []
 
-    if 0 <= capture_row < 8:
+    piece_type = Piece.piece_type(piece)
 
-        for capture_direction in (-1, 1):
-            capture_col = col + capture_direction
-           
-            if 0 <= capture_col < 8:
-                capture_index = capture_row * 8 + capture_col
-
-                if squares[capture_index] != Piece.none and Piece.color(squares[capture_index]) != Piece.color(piece):
-                    legal_moves.append(capture_index)
-
-    return legal_moves
-
-def get_king_moves(squares: list[int], index: int) -> list[int]:
-    legal_moves: list[int] = []
-    piece: int = squares[index]
-    row: int = index // 8
-    col: int = index % 8
-
-    king_offsets:list[tuple[int,int]] = [(0,1),(1,0),(1,1),(1,-1),(-1,1),(0,-1),(-1,0),(-1,-1)]
-
-    for row_offset, col_offset in king_offsets:
-        offset_row = row + row_offset
-        offset_col = col + col_offset
-
-        if 0<=offset_row < 8 and 0<=offset_col < 8: # bound checks
-            new_index = offset_row * 8 + offset_col
-            target_piece = squares[new_index]
-            
-            if Piece.color(target_piece) != Piece.color(piece):
-                legal_moves.append(new_index)
-
-    return legal_moves
+    if piece_type == Piece.pawn:
+        return _pawn_moves(board, index, piece)
+    elif piece_type == Piece.knight:
+        return _jump_moves(board,index,piece,Geometry.KNIGHT_TARGETS)
+    elif piece_type == Piece.bishop:
+        return _sliding_moves(board, index, piece, Geometry.DIAGONAL)
+    elif piece_type == Piece.rook:
+        return _sliding_moves(board, index, piece, Geometry.ORTHOGONAL)
+    elif piece_type == Piece.queen:
+        return _sliding_moves(board, index, piece, Geometry.ORTHOGONAL + Geometry.DIAGONAL)
+    elif piece_type == Piece.king:
+        return _jump_moves(board, index, piece, Geometry.KING_TARGETS) + _castling_moves(board, index, piece)
+    return []
 
 
-def get_sliding_moves(squares: list[int], index: int, directions: list[int]) -> list[int]:
-    # dict[int,dict[int,list[int]]]
-    legal_moves: list[int] = []
-    piece: int = squares[index]
-    piece_color: int = Piece.color(piece=piece)
+def legal_moves(board: Board, index: int) -> list[Move]:
+    """Fully legal moves for the piece on `index`: pseudo-legal moves that don't leave the mover's king attacked."""
+    mover = board.turn
+    result: list[Move] = []
+    for move in pseudo_legal_moves(board, index):
+        board.make_move(move)
+        # make_move flipped the turn, so board.turn is now the opponent: the attacker we care about.
+        if not is_square_attacked(board, board.king_squares[mover], board.turn):
+            result.append(move)
+        board.undo_move()
+    return result
 
-    sliding_moves:dict[int,dict[int,list[int]]] = Piece._SLIDING_MOVES
 
-    for direction in directions:
-        ray_indices = sliding_moves[index][direction]
-        for ray_index in ray_indices:
-            target_piece = squares[ray_index]
+def all_legal_moves(board: Board) -> list[Move]:
+    moves: list[Move] = []
+    for index in range(64):
+        piece = board.squares[index]
+        if piece != Piece.none and Piece.color(piece) == board.turn:
+            moves.extend(legal_moves(board, index))
+    return moves
 
-            if target_piece != Piece.none:
-                if Piece.color(piece=target_piece) != piece_color:
-                    legal_moves.append(ray_index)
-                break
-            legal_moves.append(ray_index)
+def game_status(board: Board) -> str:
+    """'ongoing', 'checkmate', or 'stalemate' (draw-by-rule detection not included yet)."""
+    for index in range(64):
+        piece = board.squares[index]
+        if (piece != Piece.none) and (Piece.color(piece) == board.turn) and legal_moves(board, index):
+            return "ongoing"
+    return "checkmate" if in_check(board) else "stalemate"
 
-    return legal_moves
+# --------------------------------------------------------------------------- #
+# UI controller: the only place that knows about pixels and selection
+# --------------------------------------------------------------------------- #
+def pixels_to_square(coordinates: tuple[int, int], sq_size: int) -> int:
+    """Convert pixel (x, y) to a square index, with White at the bottom of the screen."""
+    x = coordinates[0] // sq_size
+    y = 7 - (coordinates[1] // sq_size)
+    return (y * 8 + x)
+
+
+class Game:
+    """Wraps a Board with click-to-move selection state."""
+
+    def __init__(self, fen: str | None = None) -> None:
+        self.board: Board = Board()
+        self.board.set_fen(fen if fen is not None else Board.STARTING_FEN)
+        self.selected: int | None = None
+        self.targets: list[int] = []  # squares to highlight for the selected piece
+
+    def click(self, coordinates: tuple[int, int], sq_size: int, promotion: int = Piece.queen) -> Move | None:
+        """Handle a click. Returns the Move if one was played, otherwise None."""
+        index: int = pixels_to_square(coordinates=coordinates, sq_size=sq_size)
+        if not (0 <= index < 64):
+            return None
+
+        if self.selected is not None:
+            move: Move | None = self._find_move(self.selected, index, promotion)
+            if move is not None:
+                self.board.make_move(move)
+                self._deselect()
+                return move
+
+        piece = self.board.squares[index]
+        if piece != Piece.none and Piece.color(piece) == self.board.turn:
+            self.selected = index
+            self.targets = sorted({m.end for m in legal_moves(self.board, index)})
+        else:
+            self._deselect()
+        return None
+
+    def undo(self) -> None:
+        """Undo the last move and clear any selection."""
+        self.board.undo_move()
+        self._deselect()
+
+    def _find_move(self, start: int, end: int, promotion: int) -> Move | None:
+        for move in legal_moves(self.board, start):
+            if move.end != end:
+                continue
+            if move.promotion and Piece.piece_type(move.promotion) != promotion:
+                continue
+            return move
+        return None
+
+    def _deselect(self) -> None:
+        self.selected = None
+        self.targets = []
+
 
 def main() -> None:
-    board: Board = Board()
-    board.from_fen_to_board(fen_string="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b")
+    board:Board = Board()
     print(board)
-
 
 if __name__ == "__main__":
     main()
