@@ -1,5 +1,4 @@
 from dataclasses import dataclass
-from typing import NamedTuple
 
 """
 The Board module handles all the move legality and board state
@@ -107,10 +106,10 @@ class Geometry:
 class Castling:
     """Castling-rights but flags and the mask used to update them"""
 
-    WK: int = 0b0001  # 1
-    WQ: int = 0b0010  # 2
-    BK: int = 0b0100  # 4
-    BQ: int = 0b1000  # 8
+    WK: int = 0b0001 # 1
+    WQ: int = 0b0010 # 2
+    BK: int = 0b0100 # 4
+    BQ: int = 0b1000 # 8
 
     @staticmethod
     def _build_mask(wk: int, wq: int, bk: int, bq: int) -> list[int]:
@@ -144,7 +143,8 @@ class Board:
     Holds position state and can apply/undo moves.
     It does not decide whether a move is legal; see legal_moves().
     """
-    class _Undo(NamedTuple):
+    @dataclass(frozen=True,slots=True)
+    class _Undo:
         move: Move
         castling: int
         ep_square: int
@@ -171,17 +171,19 @@ class Board:
         if not parts:
             raise ValueError("Empty FEN string")
 
-        placement:str = parts[0]
-        turn:str = parts[1].lower() if len(parts) > 1 else "w"
-        castling:str = parts[2] if len(parts) > 2 else "-"
-        ep:str = parts[3] if len(parts) > 3 else "-"
+        placement: str = parts[0]
+        turn: str = parts[1].lower() if len(parts) > 1 else "w"
+        castling: str = parts[2] if len(parts) > 2 else "-"
+        ep: str = parts[3] if len(parts) > 3 else "-"
 
         if turn not in ("w", "b"):
             raise ValueError(f"Invalid side to move in FEN: {turn!r}")
 
         squares: list[int] = [Piece.none] * 64
-        king_squares:dict[int,int] = {Piece.white: -1, Piece.black: -1}
+        king_squares: dict[int, int] = {Piece.white: -1, Piece.black: -1}
+
         rank, file = 7, 0
+
         for char in placement:
             if char == "/":
                 rank -= 1
@@ -189,9 +191,10 @@ class Board:
             elif char.isdigit():
                 file += int(char)
             else:
-                symbol = char.lower()
+                symbol: str = char.lower()
                 if symbol not in Piece.SYMBOL_TO_TYPE:
                     raise ValueError(f"Invalid piece {char!r} in FEN")
+
                 if not (0 <= rank < 8 and 0 <= file < 8):
                     raise ValueError("FEN piece placement runs off the board")
 
@@ -199,6 +202,7 @@ class Board:
                 piece_type: int = Piece.SYMBOL_TO_TYPE[symbol]
                 index: int = (rank * 8 + file)
                 squares[index] = color | piece_type
+
                 if piece_type == Piece.king:
                     if king_squares[color] != -1:
                         raise ValueError("FEN has more than one king for a side")
@@ -208,15 +212,15 @@ class Board:
         if -1 in king_squares.values():
             raise ValueError("FEN must contain exactly one king per side")
 
-        rights = 0
+        rights: int = 0
         for char in castling:
-            rights |= {"K": Castling.WK, "Q": Castling.WQ, "k": Castling.BK, "q": Castling.BQ}.get(char, 0)
+            rights = rights | {"K": Castling.WK, "Q": Castling.WQ, "k": Castling.BK, "q": Castling.BQ}.get(char, 0)
 
         ep_square = -1
         if ep != "-":
             if len(ep) != 2 or ep[0] not in "abcdefgh" or ep[1] not in "12345678":
                 raise ValueError(f"Invalid en passant square in FEN: {ep!r}")
-            ep_square = (int(ep[1]) - 1) * 8 + (ord(ep[0]) - ord("a"))
+            ep_square: int = (int(ep[1]) - 1) * 8 + (ord(ep[0]) - ord("a"))
 
         self.squares = squares
         self.king_squares = king_squares
@@ -330,7 +334,7 @@ class Board:
 # --------------------------------------------------------------------------- #
 def is_square_attacked(board: Board, square: int, by_color: int) -> bool:
     """True if any piece of `by_color` attacks `square`. Works for empty squares too."""
-    squares = board.squares
+    squares: list[int] = board.squares
 
     # Pawns: a white pawn attacks diagonally upward, so it sits one rank below the target.
     row, col = divmod(square, 8)
@@ -351,10 +355,10 @@ def is_square_attacked(board: Board, square: int, by_color: int) -> bool:
         if squares[target] == king:
             return True
 
-    queen = by_color | Piece.queen
-    rook = by_color | Piece.rook
-    bishop = by_color | Piece.bishop
-    rays = Geometry.RAYS[square]
+    queen: int = by_color | Piece.queen
+    rook: int = by_color | Piece.rook
+    bishop: int = by_color | Piece.bishop
+    rays: dict[int,tuple[int,...]] = Geometry.RAYS[square]
 
     for direction in Geometry.ORTHOGONAL:
         for target in rays[direction]:
@@ -366,7 +370,7 @@ def is_square_attacked(board: Board, square: int, by_color: int) -> bool:
 
     for direction in Geometry.DIAGONAL:
         for target in rays[direction]:
-            piece = squares[target]
+            piece: int = squares[target]
             if piece != Piece.none:
                 if piece == bishop or piece == queen:
                     return True
@@ -376,7 +380,11 @@ def is_square_attacked(board: Board, square: int, by_color: int) -> bool:
 
 def in_check(board: Board) -> bool:
     """True if the side to move is in check."""
-    return is_square_attacked(board, board.king_squares[board.turn], Piece.opposite(board.turn))
+    return is_square_attacked(
+        board=board,
+        square=board.king_squares[board.turn],
+        by_color=Piece.opposite(board.turn),
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -454,17 +462,17 @@ def _pawn_moves(board: Board, index: int, piece: int) -> list[Move]:
 
 def _castling_moves(board: Board, index: int, piece: int) -> list[Move]:
     """Castling needs 'is the square attacked', so this part of pseudo-legal generation does that check."""
-    color = Piece.color(piece)
-    white = color == Piece.white
-    base = 0 if white else 56
+    color: int = Piece.color(piece)
+    white: bool = (color == Piece.white)
+    base: int = 0 if white else 56
     if index != base + 4:
         return []
 
-    squares = board.squares
-    enemy = Piece.opposite(color)
-    rook = color | Piece.rook
-    kingside = Castling.WK if white else Castling.BK
-    queenside = Castling.WQ if white else Castling.BQ
+    squares: list[int] = board.squares
+    enemy: int = Piece.opposite(color)
+    rook: int = color | Piece.rook
+    kingside: int = Castling.WK if white else Castling.BK
+    queenside: int = Castling.WQ if white else Castling.BQ
     moves: list[Move] = []
 
     if is_square_attacked(board, index, enemy):
@@ -475,10 +483,10 @@ def _castling_moves(board: Board, index: int, piece: int) -> list[Move]:
         and squares[base + 5] == Piece.none
         and squares[base + 6] == Piece.none
         and squares[base + 7] == rook
-        and not is_square_attacked(board, base + 5, enemy)
-        and not is_square_attacked(board, base + 6, enemy)
+        and not is_square_attacked(board, base + 5, by_color=enemy)
+        and not is_square_attacked(board, base + 6, by_color=enemy)
     ):
-        moves.append(Move(index, base + 6, piece, is_castle=True))
+        moves.append(Move(start=index, end=(base + 6), piece=piece, is_castle=True))
 
     if (
         board.castling & queenside
@@ -486,8 +494,8 @@ def _castling_moves(board: Board, index: int, piece: int) -> list[Move]:
         and squares[base + 2] == Piece.none
         and squares[base + 3] == Piece.none
         and squares[base + 0] == rook
-        and not is_square_attacked(board, base + 3, enemy)
-        and not is_square_attacked(board, base + 2, enemy)
+        and not is_square_attacked(board, base + 3, by_color=enemy)
+        and not is_square_attacked(board, base + 2, by_color=enemy)
     ):
         moves.append(Move(index, base + 2, piece, is_castle=True))
     return moves
@@ -563,10 +571,12 @@ class Game:
         self.board.set_fen(fen if fen is not None else Board.STARTING_FEN)
         self.selected: int | None = None
         self.targets: list[int] = []  # squares to highlight for the selected piece
+        self.in_check: bool = in_check(self.board)
 
     def click(self, coordinates: tuple[int, int], sq_size: int, promotion: int = Piece.queen) -> Move | None:
         """Handle a click. Returns the Move if one was played, otherwise None."""
         index: int = pixels_to_square(coordinates=coordinates, sq_size=sq_size)
+
         if not (0 <= index < 64):
             return None
 
@@ -574,13 +584,14 @@ class Game:
             move: Move | None = self._find_move(self.selected, index, promotion)
             if move is not None:
                 self.board.make_move(move)
+                self.in_check: bool = in_check(self.board)
                 self._deselect()
                 return move
 
-        piece = self.board.squares[index]
+        piece: int = self.board.squares[index]
         if piece != Piece.none and Piece.color(piece) == self.board.turn:
             self.selected = index
-            self.targets = sorted({m.end for m in legal_moves(self.board, index)})
+            self.targets = sorted({move.end for move in legal_moves(self.board, index)})
         else:
             self._deselect()
         return None
@@ -588,7 +599,20 @@ class Game:
     def undo(self) -> None:
         """Undo the last move and clear any selection."""
         self.board.undo_move()
+        self.in_check = in_check(self.board)
         self._deselect()
+
+    def hint_squares(self, start: int) -> list[int]:
+        # returns cached result
+        if self.selected == start and self.targets:
+            return self.targets
+
+        return [move.end for move in legal_moves(self.board, start)]
+
+    def checked_square(self) -> int | None:
+        if self.in_check:
+            return self.board.king_squares[self.board.turn]
+        return None
 
     def _find_move(self, start: int, end: int, promotion: int) -> Move | None:
         for move in legal_moves(self.board, start):
@@ -605,7 +629,7 @@ class Game:
 
 
 def main() -> None:
-    board:Board = Board()
+    board: Board = Board()
     print(board)
 
 if __name__ == "__main__":
