@@ -1,8 +1,6 @@
 from dataclasses import dataclass
 
-"""
-The Board module handles all the move legality and board state
-"""
+"""The Board module handles all the move legality and board state"""
 # daman was here
 class Piece:
     """Handles all the attributes associated with the Pieces which are stored on the board"""
@@ -136,6 +134,19 @@ class Move:
     is_en_passant: bool = False
     is_castle: bool = False
 
+    def _sq_to_str(self,sq: int)-> str:
+        """Converts an index (0-63) to algebraic notation (e.g., 0 -> 'a1')."""
+        row, col = divmod(sq,8)
+        return f"{chr(ord('a') + col)}{row + 1}"
+
+    def to_uci(self) -> str:
+        """Returns the move in UCI string format (e.g., 'e2e4')."""
+        move_str: str = self._sq_to_str(self.start) + self._sq_to_str(self.end)
+
+        if self.promotion != Piece.none:
+            move_str+=Piece.TYPE_TO_SYMBOL.get(self.promotion,"")
+
+        return move_str
 
 
 class Board:
@@ -233,9 +244,11 @@ class Board:
 
     # ---- Display --------------------------------------------------------- #
     def __str__(self) -> str:
-        lines = []
+        lines: list[str] = []
+
         for rank in range(7, -1, -1):
-            row = []
+            row: list[str] = []
+
             for file in range(8):
                 piece = self.squares[rank * 8 + file]
                 if piece == Piece.none:
@@ -243,7 +256,9 @@ class Board:
                 else:
                     symbol = Piece.TYPE_TO_SYMBOL[Piece.piece_type(piece)]
                     row.append(symbol.upper() if Piece.iscolor(piece, Piece.white) else symbol)
-            lines.append(f"{rank + 1}  " + " ".join(row))
+
+            lines.append(f"{rank + 1}| " + " ".join(row))
+        lines.append("   _______________")
         lines.append("   a b c d e f g h")
         lines.append(f"{'White' if self.turn == Piece.white else 'Black'} to move")
         return "\n".join(lines)
@@ -258,10 +273,10 @@ class Board:
         # appends to history
         self.history.append(Board._Undo(move, self.castling, self.ep_square, self.halfmove, self.fullmove))
 
-        squares = self.squares
-        piece = move.piece
-        color = Piece.color(piece)
-        piece_type = Piece.piece_type(piece)
+        squares: list[int] = self.squares
+        piece: int = move.piece
+        color: int = Piece.color(piece)
+        piece_type: int = Piece.piece_type(piece)
 
         squares[move.start] = Piece.none
         if move.is_en_passant:
@@ -276,6 +291,7 @@ class Board:
             squares[rook_to] = squares[rook_from]
             squares[rook_from] = Piece.none
 
+        # updates the king position
         if piece_type == Piece.king:
             self.king_squares[color] = move.end
 
@@ -503,16 +519,16 @@ def _castling_moves(board: Board, index: int, piece: int) -> list[Move]:
 
 def pseudo_legal_moves(board: Board, index: int) -> list[Move]:
     """Moves following piece movement rules, ignoring whether they leave the own king in check."""
-    piece = board.squares[index]
+    piece: int = board.squares[index]
     if piece == Piece.none or Piece.color(piece) != board.turn:
         return []
 
-    piece_type = Piece.piece_type(piece)
+    piece_type: int = Piece.piece_type(piece)
 
     if piece_type == Piece.pawn:
         return _pawn_moves(board, index, piece)
     elif piece_type == Piece.knight:
-        return _jump_moves(board,index,piece,Geometry.KNIGHT_TARGETS)
+        return _jump_moves(board, index, piece, Geometry.KNIGHT_TARGETS)
     elif piece_type == Piece.bishop:
         return _sliding_moves(board, index, piece, Geometry.DIAGONAL)
     elif piece_type == Piece.rook:
@@ -526,7 +542,7 @@ def pseudo_legal_moves(board: Board, index: int) -> list[Move]:
 
 def legal_moves(board: Board, index: int) -> list[Move]:
     """Fully legal moves for the piece on `index`: pseudo-legal moves that don't leave the mover's king attacked."""
-    mover = board.turn
+    mover: int = board.turn
     result: list[Move] = []
     for move in pseudo_legal_moves(board, index):
         board.make_move(move)
@@ -548,14 +564,13 @@ def all_legal_moves(board: Board) -> list[Move]:
 def game_status(board: Board) -> str:
     """'ongoing', 'checkmate', or 'stalemate' (draw-by-rule detection not included yet)."""
     for index in range(64):
-        piece = board.squares[index]
+        piece: int = board.squares[index]
         if (piece != Piece.none) and (Piece.color(piece) == board.turn) and legal_moves(board, index):
             return "ongoing"
     return "checkmate" if in_check(board) else "stalemate"
 
-# --------------------------------------------------------------------------- #
+
 # UI controller: the only place that knows about pixels and selection
-# --------------------------------------------------------------------------- #
 def pixels_to_square(coordinates: tuple[int, int], sq_size: int) -> int:
     """Convert pixel (x, y) to a square index, with White at the bottom of the screen."""
     x = coordinates[0] // sq_size
