@@ -19,24 +19,56 @@ COLORS: dict[str, tuple] = {
     "warning_square": (239, 139, 129),
     "Pseudo_legal_move_indicator": ((202, 203, 179, 180)),
 }
-class RenderAssets:
-    def __init__(self,height,width,sq_size,dimensions) -> None:
+
+
+class RenderChessAssets:
+    def __init__(
+        self,
+        height: int,
+        width: int,
+        sq_size: int,
+        dimensions: int,
+        colors: dict[str, tuple],
+    ) -> None:
         self.height: int = height
         self.width: int = width
         self.sq_size: int = sq_size
-        self.dimensions:int = dimensions
+        self.dimensions: int = dimensions
+        self.colors: dict[str, tuple] = colors
 
     def bg_squares(self, colors: dict[str, tuple]) -> pygame.Surface:
-        board_size:int = self.dimensions * self.sq_size
-        board_surface = pygame.Surface((board_size, board_size))
-        for i in range(self.dimensions):
-            for j in range(self.dimensions):
+        board_size: int = self.dimensions * self.sq_size
+        dimensions: int = self.dimensions
+        sq_size: int = self.sq_size
+
+        board_surface: pygame.Surface = pygame.Surface((board_size, board_size))
+
+        for i in range(dimensions):
+            for j in range(dimensions):
                 color = (
-                    colors["light_square"] if (i + j) % 2 == 0 else colors["dark_square"]
+                    colors["light_square"]
+                    if (i + j) % 2 == 0
+                    else colors["dark_square"]
                 )
-                rect = (j * self.sq_size, i * self.sq_size, self.sq_size, self.sq_size)
+                rect = (j * sq_size, i * sq_size, sq_size, sq_size)
                 pygame.draw.rect(board_surface, color, rect)
         return board_surface
+
+    def hint_dot(self, scale: float, color: tuple[int, ...]) -> pygame.Surface:
+        sq_size: int = self.sq_size
+
+        indicator_surface: pygame.Surface = pygame.Surface(
+            (sq_size, sq_size)
+        ).convert_alpha()
+        indicator_surface.fill((0, 0, 0, 0))
+        pygame.draw.circle(
+            indicator_surface,
+            color=(color),
+            radius=((sq_size // 2) * scale),
+            center=(sq_size // 2, sq_size // 2),
+        )
+        return indicator_surface
+
 
 def get_absolute_path() -> Path:
     """Return the base directory, whether running as a script or a frozen PyInstaller bundle. \n -Naman"""
@@ -78,6 +110,32 @@ def game_init(width, height) -> tuple[pygame.Surface, pygame.Clock]:
     return (screen, clock)
 
 
+def render_pieces(
+    dimensions: int,
+    sq_size: int,
+    board_array: list[int],
+    piece_surfaces: dict[int, pygame.Surface],
+) -> pygame.Surface:
+    """Renders the Pieces onto a given size Surface"""
+    board_surface: pygame.Surface = pygame.Surface(
+        (dimensions * sq_size, dimensions * sq_size)
+    ).convert_alpha()
+    board_surface.fill((0, 0, 0, 0))
+
+    for index, piece in enumerate(board_array):
+        if piece == 0:
+            continue
+
+        row: int = (dimensions - 1) - (index // dimensions)  # flips the row in one step
+        col: int = index % dimensions
+
+        rect: tuple[int, int] = (col * sq_size, row * sq_size)
+
+        board_surface.blit(piece_surfaces[piece], rect)
+
+    return board_surface
+
+
 # return dict containing the file as values of the aliases
 def load_pieces_into_memory(
     asset_directory: str, size: int
@@ -116,64 +174,6 @@ def load_pieces_into_memory(
     return piece_surfaces
 
 
-def render_pieces_closures(
-    dimensions: int, sq_size: int, piece_surfaces: dict[int, pygame.Surface]
-) -> Callable[[list[int]], pygame.Surface]:
-
-    board_surface: pygame.Surface = pygame.Surface(
-        (dimensions * sq_size, dimensions * sq_size)
-    ).convert_alpha()
-
-    def update(board_array: list[int]) -> pygame.Surface:
-        board_surface.fill((0, 0, 0, 0))
-        for index, piece in enumerate(board_array):
-            if piece == 0:
-                continue
-
-            row: int = (dimensions - 1) - (
-                index // dimensions
-            )  # flips the row in one step
-            col: int = index % dimensions
-
-            rect: tuple[int, int] = (col * sq_size, row * sq_size)
-
-            board_surface.blit(piece_surfaces[piece], rect)
-        return  board_surface
-
-    return update
-
-
-# renders the BG once to
-def render_bg_square(
-    dimensions: int, colors: dict[str, tuple], sq_size: int
-) -> pygame.Surface:
-    board_surface = pygame.Surface((dimensions * sq_size, dimensions * sq_size))
-    for i in range(dimensions):
-        for j in range(dimensions):
-            color = (
-                colors["light_square"] if (i + j) % 2 == 0 else colors["dark_square"]
-            )
-            rect = (j * sq_size, i * sq_size, sq_size, sq_size)
-            pygame.draw.rect(board_surface, color, rect)
-    return board_surface
-
-
-def render_hint_dot(
-    dimensions: int, scale: float, sq_size: int, color: tuple[int,]
-) -> pygame.Surface:
-    indicator_surface: pygame.Surface = pygame.Surface(
-        (sq_size, sq_size)
-    ).convert_alpha()
-    indicator_surface.fill((0, 0, 0, 0))
-    pygame.draw.circle(
-        indicator_surface,
-        color=((202, 203, 179, 180)),
-        radius=((sq_size // 2) * scale),
-        center=(sq_size // 2, sq_size // 2),
-    )
-    return indicator_surface
-
-
 def render_highlights(color: tuple, sq_size: int) -> pygame.Surface:
     highlight_surface = pygame.Surface((sq_size, sq_size))
     pygame.draw.rect(highlight_surface, color, (0, 0, sq_size, sq_size))
@@ -184,55 +184,65 @@ def render_highlights(color: tuple, sq_size: int) -> pygame.Surface:
 # other functions for processing
 def game_loop(main_surface: pygame.Surface, clock: pygame.Clock, game: Game) -> None:
     # pre-rendered-assets-------------------------------------------
-    game_assets: RenderAssets = RenderAssets(height=HEIGHT, width=WIDTH, sq_size=SQ_SIZE, dimensions=DIMENSIONS)
-    board_surface = game_assets.bg_squares(colors=COLORS,)
-
-    hint_square_surface = render_hint_dot(
-        color=COLORS["Pseudo_legal_move_indicator"],
-        dimensions=DIMENSIONS,
-        scale=0.3,
+    board_assets: RenderChessAssets = RenderChessAssets(
+        height=HEIGHT,
+        width=WIDTH,
         sq_size=SQ_SIZE,
+        dimensions=DIMENSIONS,
+        colors=COLORS,
     )
-    loaded_pieces = load_pieces_into_memory(asset_directory="assets", size=SQ_SIZE)
-    highlight_surface = render_highlights(
+    board_surface: pygame.Surface = board_assets.bg_squares(
+        colors=COLORS,
+    )
+
+    hint_square_surface: pygame.Surface = board_assets.hint_dot(
+        color=COLORS["Pseudo_legal_move_indicator"],
+        scale=0.3,
+    )
+    loaded_pieces: dict[int, pygame.Surface] = load_pieces_into_memory(
+        asset_directory="assets", size=SQ_SIZE
+    )
+    highlight_surface: pygame.Surface = render_highlights(
         color=COLORS["highlight_square"], sq_size=SQ_SIZE
     )
     warning_surface = render_highlights(color=COLORS["warning_square"], sq_size=SQ_SIZE)
-    # piece_surface = render_pieces(
-    #    dimensions=DIMENSIONS,
-    #    sq_size=SQ_SIZE,
-    #    board_array=game.board.squares,
-    #    piece_surfaces=loaded_pieces,
-    # )
-    piece_renderer = render_pieces_closures(
+    piece_surface: pygame.Surface = render_pieces(
         dimensions=DIMENSIONS,
         sq_size=SQ_SIZE,
+        board_array=game.board.squares,
         piece_surfaces=loaded_pieces,
     )
-    piece_surface = piece_renderer(game.board.squares)
     # game-loop-begins----------------------------------------------
     running: bool = True
     while running:
         mouse_pos_x, mouse_pos_y = pygame.mouse.get_pos()
         # event loop
         for event in pygame.event.get():
-            if event.type == pygame.QUIT:
+            if event.type == pygame.QUIT: 
                 running = False
 
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 game.click((mouse_pos_x, mouse_pos_y), sq_size=SQ_SIZE)
-
-                piece_surface = piece_renderer(game.board.squares)
+                piece_surface = render_pieces(
+                    dimensions=DIMENSIONS,
+                    sq_size=SQ_SIZE,
+                    board_array=game.board.squares,
+                    piece_surfaces=loaded_pieces,
+                )
 
             if event.type == pygame.KEYDOWN and event.key == pygame.K_u:
                 game.undo()
-
-                piece_surface = piece_renderer(game.board.squares)
+                piece_surface = render_pieces(
+                    dimensions=DIMENSIONS,
+                    sq_size=SQ_SIZE,
+                    board_array=game.board.squares,
+                    piece_surfaces=loaded_pieces,
+                )
 
         # -other-values-used-during-the-rendering------------------
-        current_x = mouse_pos_x // SQ_SIZE
-        current_y = mouse_pos_y // SQ_SIZE
-        selected = game.selected
+        current_x: int = mouse_pos_x // SQ_SIZE
+        current_y: int = mouse_pos_y // SQ_SIZE
+        selected: int | None = game.selected
         # -start-rendering-the-frame-------------------------------
 
         # background
@@ -242,7 +252,7 @@ def game_loop(main_surface: pygame.Surface, clock: pygame.Clock, game: Game) -> 
         )  # follows mouse position
 
         # warning
-        if checked_square := game.checked_square():
+        if (checked_square := game.checked_square()) is not None:
             checked_row, checked_col = divmod(checked_square, 8)
             main_surface.blit(
                 warning_surface, (checked_col * SQ_SIZE, (7 - (checked_row)) * SQ_SIZE)
@@ -277,7 +287,7 @@ def game_loop(main_surface: pygame.Surface, clock: pygame.Clock, game: Game) -> 
 
 def main() -> None:
     screen, clock = game_init(width=WIDTH, height=HEIGHT)
-    game: Game = Game()  # starts from the standard position
+    game: Game = Game(fen="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/KNBQRBNR w KQkq - 0 1")  # starts from the standard position
     game_loop(main_surface=screen, clock=clock, game=game)
 
 
