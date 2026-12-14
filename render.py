@@ -19,6 +19,7 @@ COLORS: dict[str, tuple] = {
     "Pseudo_legal_move_indicator": ((202, 203, 179, 180)),
 }
 class Button:
+    font: pygame.Font|None = None 
     def __init__(
         self,
         pos: tuple[int, int],
@@ -33,31 +34,22 @@ class Button:
         self.pos  = pos
         self.size = size
         self.enabled = enabled
-        self.font: pygame.Font = pygame.font.SysFont("comicsans", 12)
-
     def draw(self,window: pygame.Surface):
 
-        button_rect: tuple[int, int, int, int] = (
+        button_rect =  pygame.Rect(
             self.pos[0], self.pos[1],
             self.size[0], self.size[1]
         )
         pygame.draw.rect(window, self.color, button_rect, 0, 5)
 
-        if self.text:
-            button_text: pygame.Surface = self.font.render(
-                self.text, True, color=(255, 255, 255)
-            )
+        if not self.text or Button.font is None:
+            return
 
-            # centers the text before blitting
-            # possible room for improvement by precalculating the center of the
-            # text surface first thing to fix if buttons are causing too much overhead
-            window.blit(
-                source=button_text,
-                dest=(
-                    self.pos[0] + (self.size[0] / 2 - button_text.get_width() / 2),
-                    self.pos[1] + (self.size[1] / 2 - button_text.get_height() / 2),
-                ),
-            )
+        button_text: pygame.Surface = Button.font.render(self.text, True, (255, 255, 255))
+
+        # centers the text before blitting
+        centered_rect: pygame.Rect = button_text.get_rect(center=button_rect.center)
+        window.blit(source=button_text, dest=(centered_rect[0], centered_rect[1]))
 
     def is_hovering(self, pos: tuple[int, int], rect: pygame.Rect | None = None) -> bool:
         """Check whether `pos` lies within `rect` (or the padded button rect), e.g., to confirm a button click."""
@@ -65,8 +57,8 @@ class Button:
             return rect.collidepoint(pos)
 
         button_rect: pygame.Rect = pygame.Rect(
-            self.pos[0] , self.pos[1],
-            self.size[0] , self.size[1]
+            self.pos[0], self.pos[1],
+            self.size[0], self.size[1]
         )
 
         return button_rect.collidepoint(pos)
@@ -101,7 +93,7 @@ class RenderChessAssets:
                     if (i + j) % 2 == 0
                     else colors["dark_square"]
                 )
-                rect: tuple[int,int,int,int] = (j * sq_size, i * sq_size, sq_size, sq_size)
+                rect: tuple[int, int, int, int] = (j * sq_size, i * sq_size, sq_size, sq_size)
                 pygame.draw.rect(board_surface, color, rect)
         return board_surface
 
@@ -120,6 +112,10 @@ class RenderChessAssets:
         )
         return indicator_surface
 
+    def colored_square(self, color: tuple[int,...]) -> pygame.Surface:
+        colored_square: pygame.Surface = pygame.Surface((self.sq_size, self.sq_size))
+        pygame.draw.rect(colored_square, color, (0, 0, self.sq_size, self.sq_size))
+        return colored_square
 
 def get_absolute_path() -> Path:
     """Return the base directory, whether running as a script or a frozen PyInstaller bundle. \n -Naman"""
@@ -135,27 +131,31 @@ def get_absolute_path() -> Path:
 def game_init(width, height) -> tuple[pygame.Surface, pygame.Clock]:
     def _load_icon_surface(
         icon_directory: str | None, icon_name: str
-    ) -> pygame.Surface:
+    ) -> pygame.Surface | None:
+
         """Load, resize, and return a Pygame icon surface from the given path."""
 
-        if icon_directory is not None:
-            icon_path: Path = Path(icon_directory)
-
         base_path: Path = get_absolute_path()
+        icon_path: Path = (
+            base_path / icon_directory / icon_name
+            if icon_directory
+            else base_path / icon_name
+        )
 
-        if icon_directory:
-            icon_path = base_path / icon_directory / icon_name
-        else:
-            icon_path = base_path / icon_name
-
-        return pygame.transform.scale(pygame.image.load(icon_path), (30, 30))
+        try:
+            image: pygame.Surface = pygame.image.load(icon_path)
+            return pygame.transform.smoothscale(image, (32, 32))
+        except (FileNotFoundError, pygame.error):
+            return None
 
     pygame.init()
     screen: pygame.Surface = pygame.display.set_mode((width, height))
     pygame.display.set_caption("KnightPy")
-    pygame.display.set_icon(
-        _load_icon_surface(icon_directory="assets", icon_name="white-queen.png")
-    )
+    Button.font = pygame.font.SysFont("comicsans", 26)
+
+    icon = _load_icon_surface(icon_directory="assets", icon_name="white-queen.png")
+    if icon is not None:
+        pygame.display.set_icon(icon)
 
     clock: pygame.Clock = pygame.time.Clock()
     return (screen, clock)
@@ -225,7 +225,7 @@ def load_pieces_into_memory(
     return piece_surfaces
 
 
-def render_highlights(color: tuple, sq_size: int) -> pygame.Surface:
+def render_highlights(color: tuple[int,...], sq_size: int) -> pygame.Surface:
     highlight_surface = pygame.Surface((sq_size, sq_size))
     pygame.draw.rect(highlight_surface, color, (0, 0, sq_size, sq_size))
     return highlight_surface
@@ -235,6 +235,7 @@ def render_highlights(color: tuple, sq_size: int) -> pygame.Surface:
 # other functions for processing
 def game_loop(main_surface: pygame.Surface, clock: pygame.Clock, game: Game) -> None:
     # pre-rendered-assets-------------------------------------------
+    button1 = Button(pos=(0,0),size=(200,75),color=(0,0,0),txt="test button")
     board_assets: RenderChessAssets = RenderChessAssets(
         height=HEIGHT,
         width=WIDTH,
@@ -245,18 +246,18 @@ def game_loop(main_surface: pygame.Surface, clock: pygame.Clock, game: Game) -> 
     board_surface: pygame.Surface = board_assets.bg_squares(
         colors=COLORS,
     )
+    highlight_surface: pygame.Surface = board_assets.colored_square(
+        color=COLORS["highlight_square"]
+    )
+    warning_surface: pygame.Surface = board_assets.colored_square(
+        color=COLORS["warning_square"]
+    )
     hint_square_surface: pygame.Surface = board_assets.hint_dot(
         color=COLORS["Pseudo_legal_move_indicator"],
         scale=0.3
     )
     loaded_pieces: dict[int, pygame.Surface] = load_pieces_into_memory(
         asset_directory="assets", size=SQ_SIZE
-    )
-    highlight_surface: pygame.Surface = render_highlights(
-        color=COLORS["highlight_square"], sq_size=SQ_SIZE
-    )
-    warning_surface: pygame.Surface = render_highlights(
-        color=COLORS["warning_square"], sq_size=SQ_SIZE
     )
     piece_surface: pygame.Surface = render_pieces(
         dimensions=DIMENSIONS,
@@ -332,7 +333,7 @@ def game_loop(main_surface: pygame.Surface, clock: pygame.Clock, game: Game) -> 
                     hint_square_surface,
                     (hint_square_col * SQ_SIZE, (7 - (hint_square_row)) * SQ_SIZE),
                 )
-
+        button1.draw(main_surface)
         # -finish-rendering-the-frame------------------------------
         pygame.display.flip()
         clock.tick(60)
