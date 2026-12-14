@@ -1,4 +1,3 @@
-from collections.abc import Callable
 from pathlib import Path
 import sys
 
@@ -19,7 +18,58 @@ COLORS: dict[str, tuple] = {
     "warning_square": (239, 139, 129),
     "Pseudo_legal_move_indicator": ((202, 203, 179, 180)),
 }
+class Button:
+    def __init__(
+        self,
+        pos: tuple[int, int],
+        size: tuple[int, int],
+        color: tuple[int,...],
+        enabled: bool = True,
+        txt: str | None = None,
+    ) -> None:
 
+        self.color = color
+        self.text = txt
+        self.pos  = pos
+        self.size = size
+        self.enabled = enabled
+        self.font: pygame.Font = pygame.font.SysFont("comicsans", 12)
+
+    def draw(self,window: pygame.Surface):
+
+        button_rect: tuple[int, int, int, int] = (
+            self.pos[0], self.pos[1],
+            self.size[0], self.size[1]
+        )
+        pygame.draw.rect(window, self.color, button_rect, 0, 5)
+
+        if self.text:
+            button_text: pygame.Surface = self.font.render(
+                self.text, True, color=(255, 255, 255)
+            )
+
+            # centers the text before blitting
+            # possible room for improvement by precalculating the center of the
+            # text surface first thing to fix if buttons are causing too much overhead
+            window.blit(
+                source=button_text,
+                dest=(
+                    self.pos[0] + (self.size[0] / 2 - button_text.get_width() / 2),
+                    self.pos[1] + (self.size[1] / 2 - button_text.get_height() / 2),
+                ),
+            )
+
+    def is_hovering(self, pos: tuple[int, int], rect: pygame.Rect | None = None) -> bool:
+        """Check whether `pos` lies within `rect` (or the padded button rect), e.g., to confirm a button click."""
+        if rect is not None:
+            return rect.collidepoint(pos)
+
+        button_rect: pygame.Rect = pygame.Rect(
+            self.pos[0] , self.pos[1],
+            self.size[0] , self.size[1]
+        )
+
+        return button_rect.collidepoint(pos)
 
 class RenderChessAssets:
     def __init__(
@@ -30,6 +80,7 @@ class RenderChessAssets:
         dimensions: int,
         colors: dict[str, tuple],
     ) -> None:
+
         self.height: int = height
         self.width: int = width
         self.sq_size: int = sq_size
@@ -45,12 +96,12 @@ class RenderChessAssets:
 
         for i in range(dimensions):
             for j in range(dimensions):
-                color = (
+                color: tuple[int, int, int] = (
                     colors["light_square"]
                     if (i + j) % 2 == 0
                     else colors["dark_square"]
                 )
-                rect = (j * sq_size, i * sq_size, sq_size, sq_size)
+                rect: tuple[int,int,int,int] = (j * sq_size, i * sq_size, sq_size, sq_size)
                 pygame.draw.rect(board_surface, color, rect)
         return board_surface
 
@@ -194,10 +245,9 @@ def game_loop(main_surface: pygame.Surface, clock: pygame.Clock, game: Game) -> 
     board_surface: pygame.Surface = board_assets.bg_squares(
         colors=COLORS,
     )
-
     hint_square_surface: pygame.Surface = board_assets.hint_dot(
         color=COLORS["Pseudo_legal_move_indicator"],
-        scale=0.3,
+        scale=0.3
     )
     loaded_pieces: dict[int, pygame.Surface] = load_pieces_into_memory(
         asset_directory="assets", size=SQ_SIZE
@@ -205,13 +255,16 @@ def game_loop(main_surface: pygame.Surface, clock: pygame.Clock, game: Game) -> 
     highlight_surface: pygame.Surface = render_highlights(
         color=COLORS["highlight_square"], sq_size=SQ_SIZE
     )
-    warning_surface = render_highlights(color=COLORS["warning_square"], sq_size=SQ_SIZE)
+    warning_surface: pygame.Surface = render_highlights(
+        color=COLORS["warning_square"], sq_size=SQ_SIZE
+    )
     piece_surface: pygame.Surface = render_pieces(
         dimensions=DIMENSIONS,
         sq_size=SQ_SIZE,
         board_array=game.board.squares,
         piece_surfaces=loaded_pieces,
     )
+
     # game-loop-begins----------------------------------------------
     running: bool = True
     while running:
@@ -221,23 +274,25 @@ def game_loop(main_surface: pygame.Surface, clock: pygame.Clock, game: Game) -> 
             if event.type == pygame.QUIT: 
                 running = False
 
-            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                game.click((mouse_pos_x, mouse_pos_y), sq_size=SQ_SIZE)
-                piece_surface = render_pieces(
-                    dimensions=DIMENSIONS,
-                    sq_size=SQ_SIZE,
-                    board_array=game.board.squares,
-                    piece_surfaces=loaded_pieces,
-                )
+            if event.type == pygame.MOUSEBUTTONDOWN:
+                if event.button == 1:
+                    game.click((mouse_pos_x, mouse_pos_y), sq_size=SQ_SIZE)
+                    piece_surface = render_pieces(
+                        dimensions=DIMENSIONS,
+                        sq_size=SQ_SIZE,
+                        board_array=game.board.squares,
+                        piece_surfaces=loaded_pieces,
+                    )
 
-            if event.type == pygame.KEYDOWN and event.key == pygame.K_u:
-                game.undo()
-                piece_surface = render_pieces(
-                    dimensions=DIMENSIONS,
-                    sq_size=SQ_SIZE,
-                    board_array=game.board.squares,
-                    piece_surfaces=loaded_pieces,
-                )
+            if event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_u:
+                    game.undo()
+                    piece_surface = render_pieces(
+                        dimensions=DIMENSIONS,
+                        sq_size=SQ_SIZE,
+                        board_array=game.board.squares,
+                        piece_surfaces=loaded_pieces,
+                    )
 
         # -other-values-used-during-the-rendering------------------
         current_x: int = mouse_pos_x // SQ_SIZE
@@ -287,7 +342,7 @@ def game_loop(main_surface: pygame.Surface, clock: pygame.Clock, game: Game) -> 
 
 def main() -> None:
     screen, clock = game_init(width=WIDTH, height=HEIGHT)
-    game: Game = Game(fen="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/KNBQRBNR w KQkq - 0 1")  # starts from the standard position
+    game: Game = Game(fen=None)  # starts from the standard position
     game_loop(main_surface=screen, clock=clock, game=game)
 
 
