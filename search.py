@@ -1,13 +1,10 @@
-from board import Piece, Board
+#while True:
+#    text: str = input("Confirmation: ").strip().lower()
+#    if translation.get(text) is not None:
+#        print("Proceeding")
+#        break
+#    print("Invalid input")
+while((text:={"n":"no","a":"all","y":"yes"}.get(i:=input("Confirmation: ").lower().strip()))==None)or(print("Proceeding" if text != "no" else "Exiting")):print(f"invalid input: {i}")
 
 
-PIECE_VALUES: dict[int, int] = {
-    Piece.pawn: 100,
-    Piece.knight: 320,
-    Piece.bishop: 330,
-    Piece.rook: 550,
-    Piece.queen: 900,
-    Piece.king: 0,
-}
-MATE_SCORE:int = 1_00_000
-INFINITY:int = 1_000_000
+

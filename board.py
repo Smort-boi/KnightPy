@@ -4,8 +4,8 @@ from dataclasses import dataclass
 # daman was here
 class Piece:
     """Handles all the attributes associated with the Pieces which are stored on the board"""
-    COLOR_MASK = 0b11_000
-    PIECE_MASK = 0b00_111
+    COLOR_MASK: int = 0b11_000
+    PIECE_MASK: int = 0b00_111
 
     none: int =   0b00_000  # 0
     king: int =   0b00_001  # 1
@@ -144,7 +144,14 @@ class Move:
         move_str: str = self._sq_to_str(self.start) + self._sq_to_str(self.end)
 
         if self.promotion != Piece.none:
-            move_str+=Piece.TYPE_TO_SYMBOL.get(self.promotion,"")
+            promotion_pieces: dict[int, str] = {
+                Piece.queen: "q",
+                Piece.knight: "n",
+                Piece.rook: "r",
+                Piece.bishop: "b",
+            }
+
+            move_str += promotion_pieces.get(Piece.piece_type(self.promotion), "")
 
         return move_str
 
@@ -233,14 +240,14 @@ class Board:
                 raise ValueError(f"Invalid en passant square in FEN: {ep!r}")
             ep_square: int = (int(ep[1]) - 1) * 8 + (ord(ep[0]) - ord("a"))
 
-        self.squares = squares
-        self.king_squares = king_squares
+        self.squares: list[int] = squares
+        self.king_squares: dict[int, int] = king_squares
         self.turn = Piece.white if turn == "w" else Piece.black
-        self.castling = rights
-        self.ep_square = ep_square
-        self.halfmove = int(parts[4]) if len(parts) > 4 else 0
-        self.fullmove = int(parts[5]) if len(parts) > 5 else 1
-        self.history = []
+        self.castling: int = rights
+        self.ep_square: int = ep_square
+        self.halfmove: int = int(parts[4]) if len(parts) > 4 else 0
+        self.fullmove: int = int(parts[5]) if len(parts) > 5 else 1
+        self.history: list[Board._Undo] = []
 
     # ---- Display --------------------------------------------------------- #
     def __str__(self) -> str:
@@ -340,10 +347,10 @@ class Board:
         if Piece.piece_type(move.piece) == Piece.king:
             self.king_squares[color] = move.start
 
-        self.castling = undo.castling
-        self.ep_square = undo.ep_square
-        self.halfmove = undo.halfmove
-        self.fullmove = undo.fullmove
+        self.castling: int = undo.castling
+        self.ep_square: int = undo.ep_square
+        self.halfmove: int = undo.halfmove
+        self.fullmove: int = undo.fullmove
 
 # --------------------------------------------------------------------------- #
 # Attack detection
@@ -571,6 +578,7 @@ def game_status(board: Board) -> str:
 
 
 # UI controller: the only place that knows about pixels and selection
+# soon to be removed
 def pixels_to_square(coordinates: tuple[int, int], sq_size: int) -> int:
     """Convert pixel (x, y) to a square index, with White at the bottom of the screen."""
     x = coordinates[0] // sq_size
@@ -618,7 +626,7 @@ class Game:
         self._deselect()
 
     def hint_squares(self, start: int) -> list[int]:
-        # returns cached result
+        # returns cached result with re-computation as a fallback
         if self.selected == start and self.targets:
             return self.targets
 
