@@ -1,10 +1,11 @@
-from dataclasses import dataclass,field
-from pathlib import Path
 import sys
+from dataclasses import dataclass, field
+from pathlib import Path
 
 import pygame
 
 from board import Game, Piece
+
 
 # Constants
 @dataclass(frozen=True,slots=True)
@@ -13,17 +14,22 @@ class WindowContext:
     height: int = 640
     fps: int = 60
     icon: pygame.Surface | None = None 
+    title: str = "Pygame Window"
 
-    def get_screen(self)-> pygame.Surface:
+    def create_screen(self)-> pygame.Surface:
         return pygame.display.set_mode((self.width, self.height))
 
-    def get_clock(self)->pygame.Clock:
+    def create_clock(self)->pygame.Clock:
         return pygame.time.Clock()
 
     def set_icon(self,icon: pygame.Surface)->None:
-        if self.icon is not None:
-            scaled = pygame.transform.smoothscale(icon,(32,32))
-            pygame.display.set_icon(scaled)
+        if self.icon is None:
+            return
+        scaled: pygame.Surface = pygame.transform.scale(icon,(32,32))
+        pygame.display.set_icon(scaled)
+
+    def set_title(self, title: str)-> None:
+        pygame.display.set_caption(title)
 
 
 
@@ -31,14 +37,24 @@ class WindowContext:
 class BoardContext:
     dimensions: int = 8
     board_size: int = 640
-    sq_size: int = board_size // dimensions
-    colors: dict[str, tuple[int, int, int] | tuple[int, int, int, int]] = field(default_factory=lambda: {
-        "light_square": (238, 238, 210),
-        "dark_square": (118, 150, 86),
-        "highlight_square": (186, 202, 68),
-        "warning_square": (239, 139, 129),
-        "Pseudo_legal_move_indicator": (202, 203, 179, 180),
-        })
+    font: str = "comicsans"
+    colors: dict[str, tuple[int, int, int] | tuple[int, int, int, int]] = field(
+            default_factory=lambda: {
+        "light_square": (238, 238, 210, 255),
+        "dark_square": (118, 150, 86, 255),
+        "highlight_square": (186, 202, 68, 255),
+        "warning_square": (239, 139, 129, 255),
+        "pseudo_legal_move_indicator": (202, 203, 179, 180),
+        }
+    )
+    def __post_init__(self) -> None:
+        if self.dimensions <= 0:
+            raise ValueError("dimensions must be positive")
+        if self.board_size <= 0:
+            raise ValueError("board_size must be positive")
+    @property
+    def sq_size(self)-> int:
+        return self.board_size // self.dimensions
 
 
 
@@ -52,10 +68,10 @@ COLORS: dict[str, tuple[int, int, int] | tuple[int, int, int, int]] = {
     "dark_square": (118, 150, 86),
     "highlight_square": (186, 202, 68),
     "warning_square": (239, 139, 129),
-    "Pseudo_legal_move_indicator": ((202, 203, 179, 180)),
+    "pseudo_legal_move_indicator": ((202, 203, 179, 180)),
 }
 class Button:
-    font: pygame.Font|None = None 
+    font: pygame.Font | None = None 
     def __init__(
         self,
         pos: tuple[int, int],
@@ -123,7 +139,7 @@ class RenderChessAssets:
 
     def hint_dot(self, scale: float) -> pygame.Surface:
         sq_size = self.ctx.sq_size
-        color = self.ctx.colors["Pseudo_legal_move_indicator"]
+        color = self.ctx.colors["pseudo_legal_move_indicator"]
 
         indicator_surface: pygame.Surface = pygame.Surface(
             (sq_size, sq_size)
@@ -149,6 +165,9 @@ class RenderChessAssets:
         pygame.draw.rect(colored_square, color, (0, 0, self.ctx.sq_size, self.ctx.sq_size))
         return colored_square
 
+    def render_pieces(self) -> None:
+        raise NotImplementedError
+
 def get_absolute_path() -> Path:
     """Return the base directory, whether running as a script or a frozen PyInstaller bundle. \n -Naman"""
     if hasattr(sys, "_MEIPASS"):
@@ -158,29 +177,47 @@ def get_absolute_path() -> Path:
     else:
         return Path(__file__).resolve().parent
 
+class PieceSurfaceCache:
+    def __init__(self, raw_surfaces:dict[int,pygame.Surface]) -> None:
+        self.raw_surfaces: dict[int, pygame.Surface] = raw_surfaces
+        self._cached_size: int | None = None
+        self._scaled_surfaces: dict[int,pygame.Surface] = {}
+
+    def get_surfaces(self, sq_size: int) -> dict[int, pygame.Surface]:
+        if sq_size <= 0:
+            raise ValueError("Square size must be a positive integer")
+
+        if sq_size == self._cached_size: # returns the cached pieces
+            return self._scaled_surfaces
+
+        self._scaled_surfaces = {
+            piece_id: pygame.transform.smoothscale(surface,(sq_size,sq_size))
+            for piece_id,surface in self.raw_surfaces.items()
+        }
+        self._cached_size = sq_size # updates the cached size 
+        return self._scaled_surfaces
 
 # initializes pygame contains side effects
-def game_init(window_ctx: WindowContext):
+def game_init(window_ctx: WindowContext) -> None:
     pygame.init() # initializes pygame before anything to prevent bugs 
-    def _load_icon_surface(icon_directory: str | None, icon_name: str) -> pygame.Surface | None:
+    def load_icon_surface(icon_directory: str | None, icon_file_name: str) -> pygame.Surface | None:
         """Load, resize, and return a Pygame icon surface from the given path."""
 
         base_path: Path = get_absolute_path()
         icon_path: Path = (
-            base_path / icon_directory / icon_name
+            base_path / icon_directory / icon_file_name
             if icon_directory
-            else base_path / icon_name
+            else base_path / icon_file_name
         )
         try:
             image: pygame.Surface = pygame.image.load(icon_path)
             return pygame.transform.smoothscale(image, (32, 32))
         except (FileNotFoundError, pygame.error):
-            return None
+            return
 
-    pygame.display.set_caption("KnightPy")
     Button.font = pygame.font.SysFont("comicsans", 26)
 
-    icon: pygame.Surface | None = _load_icon_surface(icon_directory="assets", icon_name="white-queen.png")
+    icon: pygame.Surface | None = load_icon_surface(icon_directory="assets", icon_file_name="white-queen.png")
     if icon is not None:
         pygame.display.set_icon(icon)
 
@@ -193,6 +230,7 @@ def render_pieces(
     piece_surfaces: dict[int, pygame.Surface],
 ) -> pygame.Surface:
     """Renders the Pieces onto a given size Surface"""
+
     board_surface: pygame.Surface = pygame.Surface(
         (dimensions * sq_size, dimensions * sq_size)
     ).convert_alpha()
@@ -213,10 +251,10 @@ def render_pieces(
 
 
 # return dict containing the file as values of the aliases
-def load_pieces_into_memory(asset_directory: str, size: int) -> dict[int, pygame.Surface]:
+def load_pieces_as_surfaces(asset_directory: str, size: int) -> dict[int, pygame.Surface]:
     base_path: Path = get_absolute_path()
     asset_dir: Path = base_path / asset_directory
-    piece_aliases: dict[str, int] = {
+    file_name_to_id: dict[str, int] = {
         "black-bishop.png": Piece.black | Piece.bishop,
         "black-king.png": Piece.black | Piece.king,
         "black-knight.png": Piece.black | Piece.knight,
@@ -233,7 +271,7 @@ def load_pieces_into_memory(asset_directory: str, size: int) -> dict[int, pygame
     # I understand my code now
     piece_surfaces: dict[int, pygame.Surface] = {}
 
-    for file_name, piece_id in piece_aliases.items():
+    for file_name, piece_id in file_name_to_id.items():
         file_path: Path = asset_dir / file_name
 
         if not file_path.is_file():
@@ -245,7 +283,6 @@ def load_pieces_into_memory(asset_directory: str, size: int) -> dict[int, pygame
             pygame.image.load(str(file_path)).convert_alpha(), (size, size)
         )
     return piece_surfaces
-
 
 # the goal is to send the data generated/collected to be sent to
 # other functions for processing
@@ -261,7 +298,7 @@ def game_loop(main_surface: pygame.Surface, clock: pygame.Clock, game: Game) -> 
     hint_square_surface: pygame.Surface = board_assets.hint_dot(
         scale=0.3
     )
-    loaded_pieces: dict[int, pygame.Surface] = load_pieces_into_memory(
+    loaded_pieces: dict[int, pygame.Surface] = load_pieces_as_surfaces(
         asset_directory="assets", size=SQ_SIZE
     )
     piece_surface: pygame.Surface = render_pieces(
@@ -273,7 +310,6 @@ def game_loop(main_surface: pygame.Surface, clock: pygame.Clock, game: Game) -> 
     button1 = Button(pos=(0,0),size=(200,75),color=(0,0,0),txt="test button")
     # game-loop-begins----------------------------------------------
     running: bool = True
-    newclick: bool = False
     while running:
         mouse_pos_x, mouse_pos_y = pygame.mouse.get_pos()
         # event loop
@@ -349,8 +385,9 @@ def game_loop(main_surface: pygame.Surface, clock: pygame.Clock, game: Game) -> 
 def main() -> None:
     window_context:WindowContext = WindowContext() 
     game_init(window_context)
-    clock = window_context.get_clock()
-    screen = window_context.get_screen()
+    clock = window_context.create_clock()
+    screen = window_context.create_screen()
+    window_context.set_title("KnightPy")
     game: Game = Game()  # starts from the standard position
     game_loop(main_surface=screen, clock=clock, game=game)
 
