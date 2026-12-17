@@ -58,18 +58,6 @@ class BoardContext:
 
 
 
-DIMENSIONS: int = 8
-SQ_SIZE: int = 80
-WIDTH: int = DIMENSIONS * SQ_SIZE
-HEIGHT: int = DIMENSIONS * SQ_SIZE
-FPS: int = 60
-COLORS: dict[str, tuple[int, int, int] | tuple[int, int, int, int]] = {
-    "light_square": (238, 238, 210),
-    "dark_square": (118, 150, 86),
-    "highlight_square": (186, 202, 68),
-    "warning_square": (239, 139, 129),
-    "pseudo_legal_move_indicator": ((202, 203, 179, 180)),
-}
 class Button:
     font: pygame.Font | None = None 
     def __init__(
@@ -116,25 +104,26 @@ class Button:
         return button_rect.collidepoint(pos)
 
 class RenderChessAssets:
-    def __init__(self, game_context: BoardContext) -> None:
-        self.ctx: BoardContext = game_context
+    def __init__(self, board_context: BoardContext) -> None:
+        self.ctx: BoardContext = board_context
 
     def bg_squares(self, colors: dict[str, tuple]) -> pygame.Surface:
-        board_size:int = self.ctx.board_size
+        """Returns a self.board sized surface of the background squares"""
+        board_size: int = self.ctx.board_size
         dimensions: int = self.ctx.dimensions
         sq_size: int = self.ctx.sq_size
 
         board_surface: pygame.Surface = pygame.Surface((board_size, board_size))
 
-        for i in range(dimensions):
-            for j in range(dimensions):
-                color: tuple[int, int, int] = (
-                    colors["light_square"]
-                    if (i + j) % 2 == 0
-                    else colors["dark_square"]
-                )
-                rect: tuple[int, int, int, int] = (j * sq_size, i * sq_size, sq_size, sq_size)
-                pygame.draw.rect(board_surface, color, rect)
+        for i in range(dimensions * dimensions):
+            row, col = divmod(i, dimensions)
+            color: tuple[int, int, int] = (
+                colors["light_square"]
+                if (row + col) % 2 == 0
+                else colors["dark_square"]
+            )
+            rect: tuple[int, int, int, int] = ( col * sq_size, row * sq_size, sq_size, sq_size,)
+            pygame.draw.rect(board_surface, color, rect)
         return board_surface
 
     def hint_dot(self, scale: float) -> pygame.Surface:
@@ -165,8 +154,28 @@ class RenderChessAssets:
         pygame.draw.rect(colored_square, color, (0, 0, self.ctx.sq_size, self.ctx.sq_size))
         return colored_square
 
-    def render_pieces(self) -> None:
-        raise NotImplementedError
+    def render_pieces(self, board_array: list[int], piece_surfaces:dict[int, pygame.Surface]) -> pygame.Surface:
+        """Returns a `self.board` sized surface"""
+        dimensions = self.ctx.dimensions
+        sq_size = self.ctx.sq_size
+        board_surface: pygame.Surface = pygame.Surface(
+            (dimensions * sq_size, dimensions * sq_size)
+        ).convert_alpha()
+        board_surface.fill((0, 0, 0, 0))
+
+        for index, piece in enumerate(board_array):
+            if piece == 0:
+                continue
+
+            row: int = (dimensions - 1) - (index // dimensions)  # flips the row in one step
+            col: int = index % dimensions
+
+            rect: tuple[int, int] = (col * sq_size, row * sq_size)
+
+            board_surface.blit(piece_surfaces[piece], rect)
+
+        return board_surface
+
 
 def get_absolute_path() -> Path:
     """Return the base directory, whether running as a script or a frozen PyInstaller bundle. \n -Naman"""
@@ -222,39 +231,8 @@ def game_init(window_ctx: WindowContext) -> None:
         pygame.display.set_icon(icon)
 
 
-
-def render_pieces(
-    dimensions: int,
-    sq_size: int,
-    board_array: list[int],
-    piece_surfaces: dict[int, pygame.Surface],
-) -> pygame.Surface:
-    """Renders the Pieces onto a given size Surface"""
-
-    board_surface: pygame.Surface = pygame.Surface(
-        (dimensions * sq_size, dimensions * sq_size)
-    ).convert_alpha()
-    board_surface.fill((0, 0, 0, 0))
-
-    for index, piece in enumerate(board_array):
-        if piece == 0:
-            continue
-
-        row: int = (dimensions - 1) - (index // dimensions)  # flips the row in one step
-        col: int = index % dimensions
-
-        rect: tuple[int, int] = (col * sq_size, row * sq_size)
-
-        board_surface.blit(piece_surfaces[piece], rect)
-
-    return board_surface
-
-
-# return dict containing the file as values of the aliases
-def load_pieces_as_surfaces(asset_directory: str, size: int) -> dict[int, pygame.Surface]:
-    base_path: Path = get_absolute_path()
-    asset_dir: Path = base_path / asset_directory
-    file_name_to_id: dict[str, int] = {
+class AssetLoader:
+    PIECE_FILE_TO_ID: dict[str, int] = {
         "black-bishop.png": Piece.black | Piece.bishop,
         "black-king.png": Piece.black | Piece.king,
         "black-knight.png": Piece.black | Piece.knight,
@@ -268,46 +246,73 @@ def load_pieces_as_surfaces(asset_directory: str, size: int) -> dict[int, pygame
         "white-queen.png": Piece.white | Piece.queen,
         "white-rook.png": Piece.white | Piece.rook,
     }
-    # I understand my code now
-    piece_surfaces: dict[int, pygame.Surface] = {}
 
-    for file_name, piece_id in file_name_to_id.items():
-        file_path: Path = asset_dir / file_name
+    def __init__(self, base_path: Path, asset_directory: str = "assets") -> None:
+        self.asset_dir: Path = base_path / asset_directory
 
-        if not file_path.is_file():
+    def _require_files(self, file_names: list[str] | tuple[str, ...]) -> None:
+        if not self.asset_dir.is_dir():
+            raise FileNotFoundError(f"Asset directory not found: '{self.asset_dir}'")
+
+        missing: list[str] = [
+            name for name in file_names if not (self.asset_dir / name).is_file()
+        ]
+        if missing:
+            missing_list = ", ".join(missing)
             raise FileNotFoundError(
-                f"Missing required chess piece asset: '{file_name}' in directory '{asset_dir}'"
+                f"Missing required asset(s) in '{self.asset_dir}': {missing_list}"
             )
 
-        piece_surfaces[piece_id] = pygame.transform.smoothscale(
-            pygame.image.load(str(file_path)).convert_alpha(), (size, size)
-        )
-    return piece_surfaces
+    def load_image(self, file_name: str, size: int | None = None) -> pygame.Surface:
+        """Specify a single image file path (for example, a window icon)."""
+        file_path: Path = self.asset_dir / file_name
+        if not file_path.is_file():
+            raise FileNotFoundError(
+                f"Missing required asset: '{file_name}' in directory '{self.asset_dir}'"
+            )
+
+        surface: pygame.Surface = pygame.image.load(str(file_path)).convert_alpha()
+        if size is not None:
+            if size <= 0:
+                raise ValueError("Size must be a positive integer")
+            surface = pygame.transform.smoothscale(surface, (size, size))
+        return surface
+
+    def load_raw_pieces(self) -> dict[int, pygame.Surface]:
+        """Load unscaled piece surfaces for caching or theme switching."""
+        return {
+            piece_id: self.load_image(file_name)
+            for file_name, piece_id in self.PIECE_FILE_TO_ID.items()
+        }
+    def load_pieces(self, size: int) -> dict[int, pygame.Surface]:
+        """Load piece surfaces pre-scaled to a square `size`."""
+        if size <= 0:
+            raise ValueError("Size must be a positive integer")
+        return {
+            piece_id: self.load_image(file_name, size=size)
+            for file_name, piece_id in self.PIECE_FILE_TO_ID.items()
+        }
+
 
 # the goal is to send the data generated/collected to be sent to
 # other functions for processing
 def game_loop(main_surface: pygame.Surface, clock: pygame.Clock, game: Game) -> None:
     # pre-rendered-assets-------------------------------------------
+    assetloader = AssetLoader(get_absolute_path())
     game_ctx = BoardContext()
-    board_assets: RenderChessAssets = RenderChessAssets(game_ctx)
-    board_surface: pygame.Surface = board_assets.bg_squares(
-        colors=COLORS,
-    )
+    board_assets = RenderChessAssets(game_ctx)
+    raw_piece_surfaces = assetloader.load_raw_pieces()
+    piece_surface_cache = PieceSurfaceCache(raw_piece_surfaces)
+    scaled_piece_surfaces = piece_surface_cache.get_surfaces(game_ctx.sq_size)
+
+    board_surface: pygame.Surface = board_assets.bg_squares(game_ctx.colors)
     highlight_surface: pygame.Surface = board_assets.highlight_square()
     warning_surface: pygame.Surface = board_assets.warning_square()
-    hint_square_surface: pygame.Surface = board_assets.hint_dot(
-        scale=0.3
-    )
-    loaded_pieces: dict[int, pygame.Surface] = load_pieces_as_surfaces(
-        asset_directory="assets", size=SQ_SIZE
-    )
-    piece_surface: pygame.Surface = render_pieces(
-        dimensions=DIMENSIONS,
-        sq_size=SQ_SIZE,
-        board_array=game.board.squares,
-        piece_surfaces=loaded_pieces,
-    )
-    button1 = Button(pos=(0,0),size=(200,75),color=(0,0,0),txt="test button")
+    hint_square_surface: pygame.Surface = board_assets.hint_dot(scale=0.3)
+
+    piece_surface: pygame.Surface = board_assets.render_pieces(board_array=game.board.squares, piece_surfaces=scaled_piece_surfaces)
+    sq_size = game_ctx.sq_size
+    dimensions = game_ctx.dimensions
     # game-loop-begins----------------------------------------------
     running: bool = True
     while running:
@@ -319,49 +324,45 @@ def game_loop(main_surface: pygame.Surface, clock: pygame.Clock, game: Game) -> 
 
             if event.type == pygame.MOUSEBUTTONDOWN:
                 if event.button == 1:
-                    game.click((mouse_pos_x, mouse_pos_y), sq_size=SQ_SIZE)
-                    piece_surface = render_pieces(
-                        dimensions=DIMENSIONS,
-                        sq_size=SQ_SIZE,
+                    game.click((mouse_pos_x, mouse_pos_y), sq_size=sq_size)
+                    piece_surface = board_assets.render_pieces(
                         board_array=game.board.squares,
-                        piece_surfaces=loaded_pieces,
+                        piece_surfaces=scaled_piece_surfaces,
                     )
 
             if event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_u:
                     game.undo()
-                    piece_surface = render_pieces(
-                        dimensions=DIMENSIONS,
-                        sq_size=SQ_SIZE,
+                    piece_surface = board_assets.render_pieces(
                         board_array=game.board.squares,
-                        piece_surfaces=loaded_pieces,
+                        piece_surfaces=scaled_piece_surfaces,
                     )
 
         # -other-values-used-during-the-rendering------------------
-        current_x: int = mouse_pos_x // SQ_SIZE
-        current_y: int = mouse_pos_y // SQ_SIZE
+        current_x: int = mouse_pos_x // sq_size
+        current_y: int = mouse_pos_y // sq_size
         selected: int | None = game.selected
         # -start-rendering-the-frame-------------------------------
 
         # background
         main_surface.blit(board_surface, (0, 0))
         main_surface.blit(
-            highlight_surface, (current_x * SQ_SIZE, current_y * SQ_SIZE)
+            highlight_surface, (current_x * sq_size, current_y * sq_size)
         )  # follows mouse position
 
         # warning
         if (checked_square := game.checked_square()) is not None:
             checked_row, checked_col = divmod(checked_square, 8)
             main_surface.blit(
-                warning_surface, (checked_col * SQ_SIZE, (7 - (checked_row)) * SQ_SIZE)
+                warning_surface, (checked_col * sq_size, (7 - (checked_row)) * sq_size)
             )
 
         # highlights
         if selected is not None:
-            selected_row, selected_col = divmod(selected, DIMENSIONS)
+            selected_row, selected_col = divmod(selected, dimensions)
             main_surface.blit(
                 highlight_surface,
-                (selected_col * SQ_SIZE, (7 - (selected_row)) * SQ_SIZE),
+                (selected_col * sq_size, (7 - (selected_row)) * sq_size),
             )
 
         # pieces
@@ -370,10 +371,10 @@ def game_loop(main_surface: pygame.Surface, clock: pygame.Clock, game: Game) -> 
         # pseudo_legal_move_hints
         if selected is not None and (hint_squares := game.hint_squares(selected)):
             for hint_square in hint_squares:
-                hint_square_row, hint_square_col = divmod(hint_square, DIMENSIONS)
+                hint_square_row, hint_square_col = divmod(hint_square, dimensions)
                 main_surface.blit(
                     hint_square_surface,
-                    (hint_square_col * SQ_SIZE, (7 - (hint_square_row)) * SQ_SIZE),
+                    (hint_square_col * sq_size, (7 - (hint_square_row)) * sq_size),
                 )
         # -finish-rendering-the-frame------------------------------
         pygame.display.flip()
@@ -383,10 +384,10 @@ def game_loop(main_surface: pygame.Surface, clock: pygame.Clock, game: Game) -> 
 
 
 def main() -> None:
-    window_context:WindowContext = WindowContext() 
+    window_context: WindowContext = WindowContext() 
     game_init(window_context)
-    clock = window_context.create_clock()
-    screen = window_context.create_screen()
+    clock: pygame.Clock = window_context.create_clock()
+    screen: pygame.Surface = window_context.create_screen()
     window_context.set_title("KnightPy")
     game: Game = Game()  # starts from the standard position
     game_loop(main_surface=screen, clock=clock, game=game)
