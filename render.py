@@ -1,19 +1,18 @@
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+from ui import Button
 
 import pygame
 
 from board import Game, Piece
 
-
-# Constants
 @dataclass(frozen=True,slots=True)
 class WindowContext:
     width: int = 640
     height: int = 640
     fps: int = 60
-    icon: pygame.Surface | None = None 
+    icon: pygame.Surface | None = None
     title: str = "Pygame Window"
 
     def create_screen(self)-> pygame.Surface:
@@ -32,19 +31,19 @@ class WindowContext:
         pygame.display.set_caption(title)
 
 
-
 @dataclass(frozen=True,slots=True)
 class BoardContext:
     dimensions: int = 8
     board_size: int = 640
     font: str = "comicsans"
-    colors: dict[str, tuple[int, int, int] | tuple[int, int, int, int]] = field(
+    # turn the font var into a dict that has sizes and the font names if i use multiple fonts
+    colors: dict[str, tuple[int, int, int, int]] = field(
             default_factory=lambda: {
         "light_square": (238, 238, 210, 255),
         "dark_square": (118, 150, 86, 255),
         "highlight_square": (186, 202, 68, 255),
         "warning_square": (239, 139, 129, 255),
-        "pseudo_legal_move_indicator": (202, 203, 179, 180),
+        "pseudo_legal_move_indicator": (202, 203, 179, 180)
         }
     )
     def __post_init__(self) -> None:
@@ -52,87 +51,45 @@ class BoardContext:
             raise ValueError("dimensions must be positive")
         if self.board_size <= 0:
             raise ValueError("board_size must be positive")
+
     @property
     def sq_size(self)-> int:
         return self.board_size // self.dimensions
 
 
-
-class Button:
-    font: pygame.Font | None = None 
-    def __init__(
-        self,
-        pos: tuple[int, int],
-        size: tuple[int, int],
-        color: tuple[int,...],
-        enabled: bool = True,
-        txt: str | None = None,
-    ) -> None:
-
-        self.color = color
-        self.text = txt
-        self.pos  = pos
-        self.size = size
-        self.enabled = enabled
-    def draw(self,window: pygame.Surface):
-
-        button_rect =  pygame.Rect(
-            self.pos[0], self.pos[1],
-            self.size[0], self.size[1]
-        )
-        pygame.draw.rect(window, self.color, button_rect, 0, 5)
-
-        if not self.text or Button.font is None:
-            return
-
-        button_text: pygame.Surface = Button.font.render(self.text, True, (255, 255, 255))
-
-        # centers the text before blitting
-        centered_rect: pygame.Rect = button_text.get_rect(center=button_rect.center)
-        window.blit(source=button_text, dest=(centered_rect[0], centered_rect[1]))
-
-    def is_hovering(self, pos: tuple[int, int], rect: pygame.Rect | None = None) -> bool:
-        """Check whether `pos` lies within `rect` (or the padded button rect), e.g., to confirm a button click."""
-        if rect is not None:
-            return rect.collidepoint(pos)
-
-        button_rect: pygame.Rect = pygame.Rect(
-            self.pos[0], self.pos[1],
-            self.size[0], self.size[1]
-        )
-
-        return button_rect.collidepoint(pos)
-
 class RenderChessAssets:
     def __init__(self, board_context: BoardContext) -> None:
         self.ctx: BoardContext = board_context
 
-    def bg_squares(self, colors: dict[str, tuple]) -> pygame.Surface:
+    def bg_squares(self) -> pygame.Surface:
         """Returns a self.board sized surface of the background squares"""
         board_size: int = self.ctx.board_size
         dimensions: int = self.ctx.dimensions
         sq_size: int = self.ctx.sq_size
+        colors = self.ctx.colors
 
         board_surface: pygame.Surface = pygame.Surface((board_size, board_size))
 
         for i in range(dimensions * dimensions):
             row, col = divmod(i, dimensions)
-            color: tuple[int, int, int] = (
+            color: tuple[int, int, int, int]  = (
                 colors["light_square"]
                 if (row + col) % 2 == 0
                 else colors["dark_square"]
             )
-            rect: tuple[int, int, int, int] = ( col * sq_size, row * sq_size, sq_size, sq_size,)
+            rect: tuple[int, int, int, int] = (
+                col * sq_size, row * sq_size,
+                sq_size, sq_size,
+            )
             pygame.draw.rect(board_surface, color, rect)
         return board_surface
 
-    def hint_dot(self, scale: float) -> pygame.Surface:
+    def hint_dot(self, scale: float = 0.3) -> pygame.Surface:
+        """Returns the a transparent dot with adjustable scale"""
         sq_size = self.ctx.sq_size
         color = self.ctx.colors["pseudo_legal_move_indicator"]
 
-        indicator_surface: pygame.Surface = pygame.Surface(
-            (sq_size, sq_size)
-        ).convert_alpha()
+        indicator_surface: pygame.Surface = pygame.Surface((sq_size, sq_size)).convert_alpha()
         indicator_surface.fill((0, 0, 0, 0))
         pygame.draw.circle(
             indicator_surface,
@@ -142,19 +99,20 @@ class RenderChessAssets:
         )
         return indicator_surface
 
-    def warning_square(self) -> pygame.Surface:
-        color = self.ctx.colors["warning_square"]
+
+    def _build_square(self, color_key: str)-> pygame.Surface:
+        color = self.ctx.colors[color_key]
         colored_square: pygame.Surface = pygame.Surface((self.ctx.sq_size, self.ctx.sq_size))
         pygame.draw.rect(colored_square, color, (0, 0, self.ctx.sq_size, self.ctx.sq_size))
         return colored_square
+
+    def warning_square(self) -> pygame.Surface:
+        return self._build_square("warning_square")
 
     def highlight_square(self) -> pygame.Surface:
-        color = self.ctx.colors["highlight_square"]
-        colored_square: pygame.Surface = pygame.Surface((self.ctx.sq_size, self.ctx.sq_size))
-        pygame.draw.rect(colored_square, color, (0, 0, self.ctx.sq_size, self.ctx.sq_size))
-        return colored_square
+        return self._build_square("_build_square")
 
-    def render_pieces(self, board_array: list[int], piece_surfaces:dict[int, pygame.Surface]) -> pygame.Surface:
+    def render_pieces(self, board_array: list[int], piece_surfaces: dict[int, pygame.Surface]) -> pygame.Surface:
         """Returns a `self.board` sized surface"""
         dimensions = self.ctx.dimensions
         sq_size = self.ctx.sq_size
@@ -185,6 +143,7 @@ def get_absolute_path() -> Path:
         return Path(sys.executable).resolve().parent
     else:
         return Path(__file__).resolve().parent
+
 
 class PieceSurfaceCache:
     def __init__(self, raw_surfaces:dict[int,pygame.Surface]) -> None:
@@ -224,7 +183,6 @@ def game_init(window_ctx: WindowContext) -> None:
         except (FileNotFoundError, pygame.error):
             return
 
-    Button.font = pygame.font.SysFont("comicsans", 26)
 
     icon: pygame.Surface | None = load_icon_surface(icon_directory="assets", icon_file_name="white-queen.png")
     if icon is not None:
@@ -305,7 +263,7 @@ def game_loop(main_surface: pygame.Surface, clock: pygame.Clock, game: Game) -> 
     piece_surface_cache = PieceSurfaceCache(raw_piece_surfaces)
     scaled_piece_surfaces = piece_surface_cache.get_surfaces(game_ctx.sq_size)
 
-    board_surface: pygame.Surface = board_assets.bg_squares(game_ctx.colors)
+    board_surface: pygame.Surface = board_assets.bg_squares()
     highlight_surface: pygame.Surface = board_assets.highlight_square()
     warning_surface: pygame.Surface = board_assets.warning_square()
     hint_square_surface: pygame.Surface = board_assets.hint_dot(scale=0.3)
@@ -376,6 +334,7 @@ def game_loop(main_surface: pygame.Surface, clock: pygame.Clock, game: Game) -> 
                     hint_square_surface,
                     (hint_square_col * sq_size, (7 - (hint_square_row)) * sq_size),
                 )
+
         # -finish-rendering-the-frame------------------------------
         pygame.display.flip()
         clock.tick(60)
