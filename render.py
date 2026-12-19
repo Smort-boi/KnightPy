@@ -110,7 +110,7 @@ class RenderChessAssets:
         return self._build_square("warning_square")
 
     def highlight_square(self) -> pygame.Surface:
-        return self._build_square("_build_square")
+        return self._build_square("highlight_square")
 
     def render_pieces(self, board_array: list[int], piece_surfaces: dict[int, pygame.Surface]) -> pygame.Surface:
         """Returns a `self.board` sized surface"""
