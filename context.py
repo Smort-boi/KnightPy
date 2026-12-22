@@ -1,4 +1,3 @@
- 
 from dataclasses import dataclass, field
 
 import pygame
@@ -20,7 +19,7 @@ class WindowContext:
     def set_icon(self,icon: pygame.Surface)->None:
         if self.icon is None:
             return
-        scaled: pygame.Surface = pygame.transform.scale(icon,(32,32))
+        scaled: pygame.Surface = pygame.transform.scale(icon,(32 ,32))
         pygame.display.set_icon(scaled)
 
     def set_title(self, title: str)-> None:

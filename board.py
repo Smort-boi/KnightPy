@@ -37,7 +37,7 @@ class Piece:
         return (piece & Piece.COLOR_MASK) == color
 
     @staticmethod
-    def opposite(piece)->int:
+    def opposite(piece: int)->int:
         """returns the oppoosite teams color when given the entire  (piece = self.squares[index])"""
         return 0 if piece == 0 else (piece ^ Piece.COLOR_MASK)
 
