@@ -94,7 +94,7 @@ class RenderChessAssets:
 
             rect: tuple[int, int] = (col * sq_size, row * sq_size)
 
-            board_surface.blit(piece_surfaces[piece], rect)
+            board_surface.blit(source=piece_surfaces[piece], dest=rect)
 
         return board_surface
 
@@ -256,7 +256,7 @@ def game_loop(main_surface: pygame.Surface, clock: pygame.Clock, game: Game) -> 
 
             if event.type == pygame.MOUSEBUTTONDOWN:
                 if event.button == 1:
-                    game.click((mouse_pos_x, mouse_pos_y), sq_size=sq_size)
+                    game.click((event.pos), sq_size=sq_size)
                     piece_surface = board_assets.render_pieces(
                         board_array=game.board.squares,
                         piece_surfaces=scaled_piece_surfaces,
@@ -316,12 +316,19 @@ def game_loop(main_surface: pygame.Surface, clock: pygame.Clock, game: Game) -> 
     sys.exit()
 
 
+class MenuManager:
+    def __init__(self):
+        pass
+
+
 def main() -> None:
-    window_context: WindowContext = WindowContext()
+    window_context: WindowContext = WindowContext(title="KnightPy")
     game_init(window_context)
-    clock: pygame.Clock = window_context.create_clock()
-    screen: pygame.Surface = window_context.create_screen()
-    window_context.set_title("KnightPy")
+    clock: pygame.Clock = pygame.Clock()
+    screen: pygame.Surface = pygame.display.set_mode(
+        (window_context.height, window_context.width)
+    )
+    pygame.display.set_caption(window_context.title)
     game: Game = Game()  # starts from the standard position
     game_loop(main_surface=screen, clock=clock, game=game)
 
