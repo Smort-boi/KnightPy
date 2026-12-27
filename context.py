@@ -5,7 +5,7 @@ import pygame
 
 @dataclass(frozen=True, slots=True)
 class WindowContext:
-    width: int = 640
+    width = 640
     height: int = 640
     fps: int = 60
     title: str = "Pygame Window"
@@ -47,4 +47,3 @@ class BoardContext:
     @property
     def sq_size(self) -> int:
         return self.board_size // self.dimensions
-
