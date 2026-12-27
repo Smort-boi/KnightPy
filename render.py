@@ -7,27 +7,6 @@ from states.title import TitleScreen
 from states.game import GameScreen
 
 
-class PieceSurfaceCache:
-    def __init__(self, raw_surfaces: dict[int, pygame.Surface]) -> None:
-        self.raw_surfaces: dict[int, pygame.Surface] = raw_surfaces
-        self._cached_size: int | None = None
-        self._scaled_surfaces: dict[int, pygame.Surface] = {}
-
-    def get_surfaces(self, sq_size: int) -> dict[int, pygame.Surface]:
-        if sq_size <= 0:
-            raise ValueError("Square size must be a positive integer")
-
-        if sq_size == self._cached_size:
-            return self._scaled_surfaces
-
-        self._scaled_surfaces = {
-            piece_id: pygame.transform.smoothscale(surface, (sq_size, sq_size))
-            for piece_id, surface in self.raw_surfaces.items()
-        }
-        self._cached_size = sq_size
-        return self._scaled_surfaces
-
-
 class Game:
     def __init__(self, win_ctx: WindowContext, board_ctx: BoardContext) -> None:
         pygame.init()
@@ -40,7 +19,7 @@ class Game:
             (board_ctx.board_size, board_ctx.board_size)
         )
         self.screen: pygame.Surface = pygame.display.set_mode(
-            (self.win_ctx.width, self.win_ctx.height)
+            (self.win_ctx.width, self.win_ctx.height), pygame.RESIZABLE
         )
         self.clock: pygame.time.Clock = pygame.time.Clock()
 
@@ -64,6 +43,8 @@ class Game:
     def get_events(self) -> None:
         self.left_click_pos = None
         self.actions["m1"] = False
+        self.actions["start"] = False
+        self.actions["undo"] = False
 
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
@@ -83,12 +64,8 @@ class Game:
                     self.actions["start"] = True
                 elif event.key == pygame.K_u:
                     self.actions["undo"] = True
-
-            elif event.type == pygame.KEYUP:
-                if event.key == pygame.K_RETURN:
-                    self.actions["start"] = False
-                elif event.key == pygame.K_u:
-                    self.actions["undo"] = False
+            elif event.type == pygame.RESIZABLE:
+                pass
 
     def game_loop(self, fps: int = 60) -> None:
         self.prev_time = time.perf_counter()
@@ -110,7 +87,7 @@ class Game:
         if not self.state_stack:
             return
         self.state_stack[-1].render(self.board_canvas)
-        scaled = pygame.transform.scale(
+        scaled = pygame.transform.smoothscale(
             self.board_canvas, (self.win_ctx.width, self.win_ctx.height)
         )
         self.screen.blit(scaled, (0, 0))

@@ -9,19 +9,28 @@ from context import BoardContext
 class GameScreen(State):
     def __init__(self, game):
         super().__init__(game)
-        self.board_handler = BoardHandler()
-        self.asset_loader()
-        self.surfaces: dict[str, pygame.Surface] = {}
-        self._pieces_dirty: bool = True
         self.renderer: RenderChessAssets = RenderChessAssets(self.game.board_ctx)
+        self.board_handler = BoardHandler()
+        self.unscaled_piece_surfaces = self.asset_loader()
+        self.piece_surface_cache = PieceSurfaceCache(self.unscaled_piece_surfaces)
+
+        # set once but is modified on board state change
+        self.surfaces: dict[str, pygame.Surface] = {}
         self.surface_loader()
+
+        # constantly changing
         self.hovered_square_pos: tuple[int, int] | None = None
-        self._rebuild_pieces()
+
+        self._pieces_dirty: bool = True
+        self._rebuild_pieces()  # initially sets the pieces
 
     def _rebuild_pieces(self) -> None:
         if self._pieces_dirty:
+            scaled_piece_surfaces = self.piece_surface_cache.get_surfaces(
+                self.game.board_ctx.sq_size
+            )
             self.surfaces["pieces"] = self.renderer.render_pieces(
-                self.board_handler.board.squares, self.scaled_piece_surfaces
+                self.board_handler.board.squares, scaled_piece_surfaces
             )
             self._pieces_dirty = False
 
@@ -35,16 +44,15 @@ class GameScreen(State):
         return (x_origin + col * sq_size, y_origin + row_from_top * sq_size)
 
     def update(self, delta_time: float, actions: dict[str, bool]) -> None:
-        sq_index: int | None = self._mouse_to_square(self.game.mouse_pos)
+        sq_index: int | None = self._mouse_to_index(self.game.mouse_pos)
         self.hovered_square_pos = (
             self._index_to_screen_pos(sq_index) if sq_index is not None else None
         )
-        click_pos = self.game.left_click_pos
-        if actions["m1"] and click_pos is not None:
-            clicked = self.board_handler.click(
-                coordinates=click_pos,
-                sq_size=self.game.board_ctx.sq_size,
-            )
+
+        clicked_index: int | None = self._mouse_to_index(self.game.left_click_pos)
+        if actions["m1"] and clicked_index is not None:
+            clicked = self.board_handler.click(index=clicked_index)
+
             if clicked is not None:
                 self._pieces_dirty = True
 
@@ -89,11 +97,9 @@ class GameScreen(State):
                         self._index_to_screen_pos(hint_square),
                     )
 
-    def asset_loader(self) -> None:
-        _asset_loader = assetloader.AssetLoader(assetloader.get_absolute_path())
-        self.scaled_piece_surfaces = _asset_loader.load_pieces(
-            self.game.board_ctx.sq_size
-        )
+    def asset_loader(self) -> dict[int, pygame.Surface]:
+        asset_loader = assetloader.AssetLoader(assetloader.get_absolute_path())
+        return asset_loader.load_raw_pieces()
 
     def surface_loader(self):
         self.surfaces["bg"] = self.renderer.bg_squares()
@@ -101,7 +107,9 @@ class GameScreen(State):
         self.surfaces["hint"] = self.renderer.hint_dot()
         self.surfaces["warning"] = self.renderer.warning_square()
 
-    def _mouse_to_square(self, pos: tuple[int, int]) -> int | None:
+    def _mouse_to_index(self, pos: tuple[int, int] | None) -> int | None:
+        if pos is None:
+            return
         x_pos, y_pos = pos
         x_origin, y_origin = self.game.board_ctx.board_origin
         dimensions: int = self.game.board_ctx.dimensions
@@ -211,3 +219,24 @@ class RenderChessAssets:
             board_surface.blit(source=piece_surfaces[piece], dest=rect)
 
         return board_surface
+
+
+class PieceSurfaceCache:
+    def __init__(self, raw_surfaces: dict[int, pygame.Surface]) -> None:
+        self.raw_surfaces: dict[int, pygame.Surface] = raw_surfaces
+        self._cached_size: int | None = None
+        self._scaled_surfaces: dict[int, pygame.Surface] = {}
+
+    def get_surfaces(self, sq_size: int) -> dict[int, pygame.Surface]:
+        if sq_size <= 0:
+            raise ValueError("Square size must be a positive integer")
+
+        if sq_size == self._cached_size:
+            return self._scaled_surfaces
+
+        self._scaled_surfaces = {
+            piece_id: pygame.transform.smoothscale(surface, (sq_size, sq_size))
+            for piece_id, surface in self.raw_surfaces.items()
+        }
+        self._cached_size = sq_size
+        return self._scaled_surfaces

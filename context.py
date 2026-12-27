@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 import pygame
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class WindowContext:
     width = 640
     height: int = 640
@@ -23,7 +23,6 @@ class WindowContext:
 class BoardContext:
     dimensions: int = 8
     board_size: int = 640
-    font: str = "comicsans"
     # turn the font var into a dict that has sizes and the font names if i use multiple fonts
     board_origin: tuple[int, int] = (0, 0)
     # will be used in a renderer to determine where the whole board goes

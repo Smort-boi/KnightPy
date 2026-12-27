@@ -645,12 +645,6 @@ def game_status(board: Board) -> str:
 
 
 # UI controller: the only place that knows about pixels and selection
-# soon to be removed
-def pixels_to_square(coordinates: tuple[int, int], sq_size: int) -> int:
-    """Convert pixel (x, y) to a square index, with White at the bottom of the screen."""
-    x = coordinates[0] // sq_size
-    y = 7 - (coordinates[1] // sq_size)
-    return y * 8 + x
 
 
 class BoardHandler:
@@ -663,11 +657,8 @@ class BoardHandler:
         self.targets: list[int] = []  # squares to highlight for the selected piece
         self.in_check: bool = in_check(self.board)
 
-    def click(
-        self, coordinates: tuple[int, int], sq_size: int, promotion: int = Piece.queen
-    ) -> Move | None:
+    def click(self, index: int, promotion: int = Piece.queen) -> Move | None:
         """Handle a click. Returns the Move if one was played, otherwise None."""
-        index: int = pixels_to_square(coordinates=coordinates, sq_size=sq_size)
 
         if not (0 <= index < 64):
             return None
